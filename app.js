@@ -52,7 +52,10 @@ function ricorda(c) {
 
 // Chiamata dopo ogni accesso riuscito, con email o con Google.
 async function entrato(u) {
-  if (!u.verificata) return disegna(); // l'area personale chiede di confermare l'email
+  if (!u.verificata && conto?.sub !== u.sub) {
+    // Entra lo stesso se basta l'approvazione del proprietario. Altrimenti la pagina chiede di confermare l'email.
+    try { if (!await fg.iscrivi()) return disegna(); } catch (e) { avviso(e.message); return disegna(); }
+  }
   try {
     await salvaOra();
     const prima = conto;
@@ -578,10 +581,10 @@ function disegnaArea() {
 function datiAccesso() {
   if (cornice || !fg.configurato) return [h('p', null, 'L’accesso non è ancora attivo. Per ora le pratiche restano solo su questo dispositivo.')];
   const u = ac.utente();
-  if (ac.collegato() && u && !u.verificata) return [
-    h('p', null, 'Ti abbiamo mandato un’email a ', h('b', null, u.email), '. Apri il link per confermare l’indirizzo, poi torna qui. Se non la trovi, guarda nella posta indesiderata.'),
+  if (ac.collegato() && u && !u.verificata && !conto) return [
+    h('p', null, 'Ti abbiamo mandato un’email a ', h('b', null, u.email), '. Apri il link per confermare l’indirizzo, poi torna qui. Se non la trovi, guarda nella posta indesiderata. La posta di lavoro a volte la blocca: in quel caso premi Annulla e registrati con un indirizzo personale.'),
     h('div', { class: 'azioni' }, bott('Ho confermato', async () => {
-      try { await ac.prendiGettone(true); if (ac.utente().verificata) return entrato(ac.utente()); avviso('L’email non risulta ancora confermata.'); } catch (e) { avviso(e.message); disegna(); }
+      try { await ac.prendiGettone(true); await entrato(ac.utente()); if (!conto) avviso('L’email non risulta ancora confermata.'); } catch (e) { avviso(e.message); disegna(); }
     }, 'primo'), bott('Rimanda l’email', () => ac.confermaEmail().then(() => avviso('Email inviata.')).catch(e => avviso(e.message))),
     bott('Annulla', () => { ac.esci(); disegna(); }))];
   if (!conto) return [h('p', null, 'Per creare e modificare le pratiche serve un account. Le ritrovi su telefono e computer, salvate nel foglio Google “Pratichine”, e ognuno vede solo le proprie.'), modulo()];
@@ -625,7 +628,7 @@ function modulo(email = '') {
 
 function iscritti() {
   const rispondi = (email, si) => sincronizza(false, { email, si }).then(disegna);
-  return h('div', { class: 'evid iscritti' }, h('h3', null, 'Iscritti da approvare'), fg.inAttesa.map(m => h('div', { class: 'campo' }, h('span', null, m),
+  return h('div', { class: 'evid iscritti' }, h('h3', null, 'Iscritti da approvare'), fg.inAttesa.map(m => h('div', { class: 'campo' }, h('span', null, m, fg.daConfermare.includes(m) && h('span', { class: 'muto' }, ' (email non confermata: approva solo se sai chi è)')),
     h('div', { class: 'azioni' }, bott('Approva', () => rispondi(m, true), 'primo'), bott('Rifiuta', () => rispondi(m, false))))));
 }
 
@@ -694,5 +697,5 @@ if (cornice && !st.pratiche.size) await (await import('./esempi.js')).aggiungi(s
 disegna();
 if (bloccato) sblocca();
 // Accesso rimasto attivo: si riparte da soli, senza chiedere nulla.
-if (fg.collegato() && !cornice) ac.prendiGettone().then(() => ac.utente().verificata && conto ? sincronizza(true) : null).catch(() => {}).then(() => { if (rotta() === 'area') disegna(); });
+if (fg.collegato() && !cornice) ac.prendiGettone().then(() => conto ? sincronizza(true) : entrato(ac.utente())).catch(() => {}).then(() => { if (rotta() === 'area') disegna(); });
 if ('serviceWorker' in navigator && !cornice) navigator.serviceWorker.register('sw.js').catch(() => {});

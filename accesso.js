@@ -60,7 +60,7 @@ export const collegato = () => !!rinnovo;
 export async function registra(email, password) {
   const r = await conto('signUp', { email, password, returnSecureToken: true });
   const u = tieni(r.idToken, r.refreshToken, r.expiresIn);
-  await confermaEmail();
+  await confermaEmail().catch(() => {}); // si può rimandare dalla pagina successiva
   return u;
 }
 export async function entra(email, password) {

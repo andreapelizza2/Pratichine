@@ -26,6 +26,18 @@ export const etichetta = q => [q.numero && 'pratica ' + q.numero, nome(q)].filte
 
 export let permesso = ''; // 'si', 'attesa' o 'bloccato'
 export let inAttesa = []; // iscritti da approvare, solo per il proprietario
+export let daConfermare = []; // quelli di loro che non hanno confermato l'email
+
+async function chiedi(corpo) {
+  try {
+    // text/plain evita la richiesta preliminare che Apps Script non sa gestire.
+    const r = await fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(corpo) });
+    if (!r.ok) throw 0;
+    return await r.json();
+  } catch { throw new Error('Il foglio Google non risponde: le pratiche restano salvate qui.'); }
+}
+// Iscrive chi non ha confermato l'email. Falso se il foglio vuole prima la conferma.
+export const iscrivi = async () => (await chiedi({ gettone: await ac.prendiGettone(), dal: Number.MAX_SAFE_INTEGER, pratiche: [] })).errore !== 'verifica';
 
 export async function sincronizza(approva) {
   await ac.prendiGettone();
@@ -34,14 +46,7 @@ export async function sincronizza(approva) {
   for (;;) {
     const gettone = await ac.prendiGettone();
     const invio = daSincronizzare().slice(0, 50);
-    let r;
-    try {
-      // text/plain evita la richiesta preliminare che Apps Script non sa gestire.
-      r = await fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ gettone, dal, approva, pratiche: invio.map(p => ({ ...pulita(p), mostra: mostra(p) })) }) });
-      if (!r.ok) throw 0;
-      r = await r.json();
-    } catch { throw new Error('Il foglio Google non risponde: le pratiche restano salvate qui.'); }
+    const r = await chiedi({ gettone, dal, approva, pratiche: invio.map(p => ({ ...pulita(p), mostra: mostra(p) })) });
     if (r.errore === 'accesso') { ac.esci(); throw new Error('Accesso scaduto: rientra con il tuo account.'); }
     if (r.errore === 'verifica') throw new Error('Prima conferma la tua email: apri il link che hai ricevuto.');
     permesso = r.errore === 'attesa' || r.errore === 'bloccato' ? r.errore : 'si';
@@ -56,7 +61,7 @@ export async function sincronizza(approva) {
     }
     dal = r.visto;
     try { localStorage.setItem(segno(), dal); } catch { /* la prossima volta rilegge tutto */ }
-    inAttesa = r.inAttesa || [];
+    inAttesa = r.inAttesa || []; daConfermare = r.daConfermare || [];
     approva = undefined;
     if (invio.length < 50) return;
   }

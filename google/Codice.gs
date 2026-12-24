@@ -8,6 +8,8 @@
 const FIREBASE_API_KEY = 'INCOLLA_QUI_LA_CHIAVE_FIREBASE';
 // true: chi si registra aspetta l'approvazione. false: entra subito.
 const APPROVAZIONE = true;
+// true: chi non riceve l'email di conferma entra lo stesso, se il proprietario lo approva.
+const SENZA_CONFERMA = true;
 
 const TECNICHE = ['ID', 'Versione', 'Ricevuta', 'Eliminata', 'Dati']; // colonne nascoste
 const TIPI = ['impegno', 'profilo']; // il resto sono pratiche
@@ -20,11 +22,10 @@ function prepara() {
   let u = f.getSheetByName('Utenti');
   if (!u) {
     u = f.insertSheet('Utenti');
-    u.getRange(1, 1).setValue('Email');
-    u.getRange(1, 2).setValue('Stato (proprietario, abilitato, in attesa, bloccato)');
     u.setFrozenRows(1);
     u.setColumnWidth(1, 320);
   }
+  u.getRange(1, 1, 1, 3).setValues([['Email', 'Stato (proprietario, abilitato, in attesa, bloccato)', 'ID accesso (email non confermata)']]);
   // Anche dopo un cambio di proprietario
   const riga = utenti_().findIndex(r => r.email === io);
   if (riga < 0) aggiungiUtente_(io, 'proprietario'); else u.getRange(riga + 2, 2).setValue('proprietario');
@@ -48,8 +49,8 @@ function doPost(e) {
 function gestisci_(c) {
   const chi = chi_(String(c.gettone || ''));
   if (!chi) return { errore: 'accesso' };
-  if (!chi.verificata) return { errore: 'verifica' };
-  const email = chi.email, stato = stato_(email);
+  const email = chi.email, stato = chi.verificata ? stato_(email) : senzaConferma_(chi);
+  if (!stato) return { errore: 'verifica' };
   if (stato === 'in attesa') return { errore: 'attesa' };
   if (stato !== 'abilitato' && stato !== 'proprietario') return { errore: 'bloccato' };
 
@@ -74,7 +75,8 @@ function gestisci_(c) {
       if (daMandare.has(id) || (Number(f.tab[i][f.col('Ricevuta')]) > dal && !prese.has(id))) uscita.push(JSON.parse(f.tab[i][f.col('Dati')]));
     }));
     SpreadsheetApp.flush();
-    return { inAttesa: mio ? utenti_().filter(u => u.stato === 'in attesa').map(u => u.email) : [], formato: 'pratichine', accettate: accettate, pratiche: uscita,
+    const attesa = mio ? utenti_().filter(u => u.stato === 'in attesa') : [];
+    return { inAttesa: attesa.map(u => u.email), daConfermare: attesa.filter(u => u.id).map(u => u.email), formato: 'pratichine', accettate: accettate, pratiche: uscita,
       visto: Math.max(ultimo, accettate.length ? ora : 0) };
   } finally { lucchetto.releaseLock(); }
 }
@@ -134,13 +136,23 @@ function foglio_(nome) {
   return s;
 }
 
-// Scheda Utenti: email e stato. Un'email scritta a mano senza stato vale come abilitata.
+// Scheda Utenti: email, stato e, per chi non ha confermato l'email, l'ID del suo accesso.
+// Un'email scritta a mano senza stato vale come abilitata.
 function utenti_() {
   return SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Utenti').getDataRange().getValues().slice(1)
-    .map(r => ({ email: String(r[0]).trim().toLowerCase(), stato: String(r[1] || '').trim().toLowerCase() || 'abilitato' }));
+    .map(r => ({ email: String(r[0]).trim().toLowerCase(), stato: String(r[1] || '').trim().toLowerCase() || 'abilitato', id: String(r[2] || '').trim() }));
 }
 
-function stato_(email) {
+// Senza conferma l'email potrebbe essere di un altro: vale solo l'accesso che il proprietario ha approvato,
+// mai un'email scritta a mano, già confermata o del proprietario.
+function senzaConferma_(chi) {
+  if (!SENZA_CONFERMA || !APPROVAZIONE) return '';
+  if (!utenti_().some(u => u.email === chi.email)) stato_(chi.email, chi.id);
+  const noto = utenti_().find(u => u.email === chi.email);
+  return noto.id && noto.id === chi.id && noto.stato !== 'proprietario' ? noto.stato : '';
+}
+
+function stato_(email, id) {
   const noto = utenti_().find(u => u.email === email);
   if (noto) return noto.stato;
   const lucchetto = LockService.getScriptLock();
@@ -150,16 +162,16 @@ function stato_(email) {
     if (ora) return ora.stato;
     if (tutti.filter(u => u.stato === 'in attesa').length >= 100) throw new Error('Troppe iscrizioni in attesa. Riprova più avanti.');
     const stato = APPROVAZIONE ? 'in attesa' : 'abilitato';
-    aggiungiUtente_(email, stato);
+    aggiungiUtente_(email, stato, id);
     SpreadsheetApp.flush();
     return stato;
   } finally { lucchetto.releaseLock(); }
 }
 
-function aggiungiUtente_(email, stato) {
+function aggiungiUtente_(email, stato, id) {
   const u = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Utenti'), n = u.getLastRow() + 1;
   if (u.getMaxRows() < n) u.insertRowAfter(u.getMaxRows());
-  u.getRange(n, 1, 1, 2).setValues([[testo_(email), stato]]);
+  u.getRange(n, 1, 1, 3).setValues([[testo_(email), stato, testo_(id)]]);
 }
 
 function approva_(email, si) {
@@ -179,7 +191,7 @@ function chi_(gettone) {
   if (!u || !u.email || u.disabled) return null;
   const email = String(u.email).toLowerCase(), verificata = u.emailVerified === true;
   if (verificata) memoria.put(chiave, email, 300);
-  return { email: email, verificata: verificata };
+  return { email: email, verificata: verificata, id: String(u.localId || '') };
 }
 
 function cerca_(gettone) {

@@ -22,7 +22,7 @@ Si fa una volta sola, con l'account Google che gestirà il sito e il foglio.
 3. Scegli la funzione `prepara` e premi **Esegui**. Google chiede le autorizzazioni e può avvisare che l'app non è verificata, perché lo script è personale: "Avanzate", poi continua. Nel foglio compaiono le schede **Pratiche**, **Impegni**, **Turni** e **Utenti**.
 4. **Esegui il deployment > Nuovo deployment > App web**. Esegui come: **Me**. Chi ha accesso: **Chiunque**. Copia l'indirizzo che finisce con `/exec`.
 
-"Chiunque" vuol dire che lo script riceve le richieste del sito. Risponde solo a chi è entrato, ha confermato l'email ed è abilitato nella scheda **Utenti**, e dà a ciascuno solo le proprie pratiche.
+"Chiunque" vuol dire che lo script riceve le richieste del sito. Risponde solo a chi è entrato ed è abilitato nella scheda **Utenti**, e dà a ciascuno solo le proprie pratiche.
 
 **3. Sito**
 
@@ -34,7 +34,7 @@ Se in futuro cambia `Codice.gs`, incolla la versione nuova e poi **Gestisci depl
 
 Finché `config.js` è vuoto il sito funziona senza account, sul solo dispositivo. Una volta collegato, senza accesso si vede solo la pagina di login: per vedere, creare e modificare le pratiche bisogna entrare. Le pratiche già inserite sul dispositivo si possono spostare nell'account al primo accesso.
 
-- Ci si registra con email e password, o si entra con Google. L'email va confermata con il link ricevuto.
+- Ci si registra con email e password, o si entra con Google. L'email si conferma con il link ricevuto. Se la posta di lavoro blocca il messaggio, con `SENZA_CONFERMA = true` in `Codice.gs` basta l'approvazione del proprietario: vale solo per l'accesso approvato (colonna ID), mai per l'email del proprietario.
 - Chi è nuovo resta **in attesa**. Il proprietario lo approva dall'area personale del sito, oppure cambiando lo stato in `abilitato` nella scheda **Utenti**. Per togliere un accesso, scrivi `bloccato`.
 - È **proprietario** chi ha eseguito `prepara`. Se sul sito usa un'altra email, va aggiunta a mano con stato `proprietario`.
 - Per far entrare tutti subito, nello script metti `APPROVAZIONE = false`. Sconsigliato: chiunque trovi il sito potrebbe scrivere nel foglio.
