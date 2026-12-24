@@ -1,0 +1,14 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <color name="rosso">#b8161c</color>
+    <color name="fondo">#ffffff</color>
+    <bool name="chiaro">true</bool>
+    <style name="Base" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Tema" parent="Base">
+        <item name="android:windowBackground">@color/fondo</item>
+        <item name="android:colorAccent">@color/rosso</item>
+        <item name="android:statusBarColor">@color/rosso</item>
+        <item name="android:navigationBarColor">@color/fondo</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/chiaro</item>
+    </style>
+</resources>

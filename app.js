@@ -1,6 +1,7 @@
 import { SEZIONI, CAMPI, DOCUMENTI, testo, intestazione, richieste, avviso as quando, nome as nomeDi, luogo as luogoDi, SUGGERITI, MAX_AVVISO } from './schema.js';
 import * as st from './store.js';
 import * as fg from './foglio.js';
+import * as ponte from './ponte.js';
 
 const $ = id => document.getElementById(id);
 const vista = $('vista');
@@ -152,6 +153,32 @@ function statoTesto() {
   return n ? `Salvato qui, ${n === 1 ? '1 modifica' : n + ' modifiche'} da inviare al foglio` : 'Sincronizzato con il foglio Google';
 }
 function stato() { document.querySelectorAll('.stato').forEach(e => { e.textContent = statoTesto(); }); }
+
+/* ---------- notifiche dell'app Android ---------- */
+// L'app riceve l'elenco completo a ogni modifica e tiene lei le sveglie, anche da chiusa.
+let attesaAvvisi = null, permesso = true;
+function mandaAvvisi() {
+  clearTimeout(attesaAvvisi); attesaAvvisi = null;
+  const lista = st.impegni().flatMap(i => {
+    const e = fg.evento(i);
+    if (!e) return [];
+    const inizio = new Date(`${e.data}T${e.ora || '09:00'}`).getTime();
+    return e.avvisi.map(m => ({ id: i.id, quando: inizio - m * 60000, inizio, titolo: e.titolo,
+      testo: [aParole(e.data, { weekday: 'long', day: 'numeric', month: 'long' }) + (e.ora ? ', ore ' + e.ora : ''), e.luogo].filter(Boolean).join(' · '),
+      pagina: praticaDi(i) ? 'pratica-' + i.d.pratica : 'calendario' }));
+  }).filter(a => a.quando > Date.now());
+  ponte.manda('avvisi', { lista });
+}
+if (ponte.app) {
+  st.osserva(() => { clearTimeout(attesaAvvisi); attesaAvvisi = setTimeout(mandaAvvisi, 300); });
+  document.addEventListener('visibilitychange', () => document.hidden && attesaAvvisi && mandaAvvisi());
+  ponte.ascolta('stato', m => {
+    if (permesso === m.notifiche) return;
+    permesso = m.notifiche;
+    if (rotta() === 'calendario') disegnaCalendario(); else if ($('impegni')) impegniPratica();
+  });
+  ponte.ascolta('messaggio', m => avviso(m.testo));
+}
 
 /* ---------- dati derivati ---------- */
 const conta = n => n === 1 ? '1 pratica' : n + ' pratiche';
@@ -310,6 +337,10 @@ function impegniPratica() {
     }, 'primo')), h('p', { class: 'muto' }, notifiche()));
 }
 function notifiche() {
+  if (ponte.app) return !permesso
+    ? h('span', { class: 'manca' }, 'Le notifiche sono spente: l’app non può avvisarti. ', bott('Attiva le notifiche', () => ponte.manda('permesso')))
+    : h('span', null, 'Le notifiche arrivano da questa app, anche quando è chiusa.' + (fg.calendario === 'si' ? ' Se arrivano doppie, spegni quelle del calendario “Pratichine” in Google Calendar.' : '') + ' ',
+      bott('Prova una notifica', () => ponte.manda('prova')));
   if (cornice || !fg.configurato) return 'Le notifiche sul telefono si attivano quando il sito è collegato a Google.';
   if (!conto) return 'Per ricevere le notifiche sul telefono entra con Google dall’area personale.';
   if (fg.calendario === 'no') return 'Questo account vede il calendario qui, ma le notifiche arrivano solo al proprietario del foglio.';
@@ -421,7 +452,7 @@ function disegnaScheda() {
   vista.replaceChildren(h('div', { class: 'scheda-testa' }, h('h1', { id: 'titolo' }), h('p', { id: 'riassunto', class: 'riassunto' }),
     h('div', { class: 'schede', id: 'schede' }, SEZIONI.map(s => h('a', { href: '#', 'data-s': s.id, onclick: e => { e.preventDefault(); apriSezione(s.id); scrollTo(0, 0); } }, s.titolo)))),
     h('div', { class: 'corpo' }, h('div', { id: 'sezione' }), h('div', { class: 'azioni' },
-      !cornice && bott('Stampa la scheda', () => { stampa(aperta); print(); }), bott('Elimina pratica', elimina, 'via'))));
+      !cornice && bott('Stampa la scheda', () => { stampa(aperta); ponte.app ? ponte.manda('stampa', { nome: titolo(aperta) }) : print(); }), bott('Elimina pratica', elimina, 'via'))));
   apriSezione(sezione);
 }
 async function elimina() {
@@ -447,6 +478,7 @@ function stampa(p) {
 
 /* ---------- area personale ---------- */
 function scarica(nomeFile, tipo, contenuto) {
+  if (ponte.app) return ponte.scarica(nomeFile, tipo, contenuto);
   const url = URL.createObjectURL(new Blob([contenuto], { type: tipo }));
   h('a', { href: url, download: nomeFile }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -476,7 +508,7 @@ let invito = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); invito = e; if (rotta() === 'area') disegna(); });
 addEventListener('appinstalled', () => { invito = null; if (rotta() === 'area') disegna(); });
 function disegnaArea() {
-  const installata = matchMedia('(display-mode: standalone)').matches;
+  const installata = ponte.app || matchMedia('(display-mode: standalone)').matches;
   const accesso = conto
     ? [h('p', null, h('b', null, conto.nome), h('br'), conto.email), h('p', { class: 'stato' }, statoTesto()),
       h('div', { class: 'azioni' }, fg.collegato() && bott('Sincronizza ora', premiSincronizza, 'primo'), bott('Esci', esci)),

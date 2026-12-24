@@ -2,6 +2,7 @@
 import { GOOGLE_CLIENT_ID, SCRIPT_URL } from './config.js';
 import { CAMPI, intestazione, testo, avviso, nome, luogo } from './schema.js';
 import { daSincronizzare, valida, unisci, pratiche, scrivi, pulita } from './store.js';
+import { app, manda, ascolta } from './ponte.js';
 
 let gettone = null, scade = 0, account = null;
 
@@ -9,22 +10,25 @@ export const configurato = !!(GOOGLE_CLIENT_ID && SCRIPT_URL);
 export const collegato = () => !!gettone && Date.now() < scade;
 export function scollega() {
   gettone = null; scade = 0;
-  self.google?.accounts?.id?.disableAutoSelect();
+  if (app) manda('esci'); else self.google?.accounts?.id?.disableAutoSelect();
 }
 
 let libreria;
 export function prepara(entrato) {
+  const ricevi = credenziale => {
+    const u = leggiGettone(credenziale);
+    gettone = credenziale; account = u.sub; scade = u.exp * 1000 - 60000;
+    return entrato({ sub: String(u.sub), email: String(u.email || ''), nome: String(u.name || u.email || '') });
+  };
+  // Google non permette l'accesso dentro le app che mostrano un sito: lì lo fa Android.
+  if (app) { ascolta('gettone', m => ricevi(m.gettone)); return Promise.resolve(); }
   return libreria ??= new Promise((ok, ko) => {
     const s = document.createElement('script');
     s.src = 'https://accounts.google.com/gsi/client';
     s.onload = () => {
       google.accounts.id.initialize({
         client_id: GOOGLE_CLIENT_ID, auto_select: true, cancel_on_tap_outside: false,
-        callback: r => {
-          const u = leggiGettone(r.credential);
-          gettone = r.credential; account = u.sub; scade = u.exp * 1000 - 60000;
-          entrato({ sub: String(u.sub), email: String(u.email || ''), nome: String(u.name || u.email || '') });
-        },
+        callback: r => ricevi(r.credential),
       });
       ok();
     };
@@ -33,8 +37,15 @@ export function prepara(entrato) {
   });
 }
 // Rientro senza clic per chi ha già fatto l'accesso su questo dispositivo.
-export const rientra = () => google.accounts.id.prompt();
-export const bottone = box => google.accounts.id.renderButton(box, { theme: 'outline', size: 'large', text: 'signin_with', locale: 'it' });
+export const rientra = () => app ? manda('accedi', { cliente: GOOGLE_CLIENT_ID, muto: true }) : google.accounts.id.prompt();
+export function bottone(box) {
+  if (!app) return bottoneWeb(box);
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = 'Accedi con Google';
+  b.onclick = () => manda('accedi', { cliente: GOOGLE_CLIENT_ID });
+  box.replaceChildren(b);
+}
+const bottoneWeb = box => google.accounts.id.renderButton(box, { theme: 'outline', size: 'large', text: 'signin_with', locale: 'it' });
 
 // Qui serve solo per mostrare nome ed email: il controllo vero lo fa lo script.
 function leggiGettone(t) {
@@ -59,7 +70,7 @@ function mostra(p) {
 // Evento che lo script crea in Google Calendar: le notifiche arrivano anche a sito chiuso.
 export const etichetta = q => [q.numero && 'pratica ' + q.numero, nome(q)].filter(Boolean).join(' · ');
 export const recapiti = q => [luogo(q), q.prop_tel && 'Proprietario: ' + q.prop_tel, q.altro_tel && 'Inquilino o altro: ' + q.altro_tel, q.tec_tel && 'Tecnico: ' + q.tec_tel].filter(Boolean);
-function evento(p) {
+export function evento(p) {
   if (p.eliminata || p.tipo !== 'impegno' || p.d.fatto || !p.d.data) return null;
   const d = p.d, q = diImpegno(p);
   return { data: d.data, ora: d.ora, avvisi: d.avvisi, luogo: d.luogo || q.coordinate || luogo(q),

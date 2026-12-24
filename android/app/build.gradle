@@ -1,0 +1,37 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace = 'it.pratichine.app'
+    compileSdk = 36
+    defaultConfig {
+        applicationId = 'it.pratichine.app'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1        // aumenta a ogni APK consegnato
+        versionName = '1.0'
+        buildConfigField 'String', 'SITO', '"https://andreapelizza2.github.io/Pratichine/"'
+    }
+    buildTypes {
+        configureEach {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        // Solo per le prove: apre la copia locale del sito. Ridotta come quella vera, per provare lo stesso codice.
+        debug { buildConfigField 'String', 'SITO', '"http://localhost:8000/"' }
+        // Esce senza firma: la chiave non sta nel repository, che è pubblico.
+        release { }
+    }
+    buildFeatures { buildConfig = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.14.0'
+    implementation 'androidx.credentials:credentials:1.6.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.2.1'
+}

@@ -5,6 +5,9 @@ export const OSPITE = 'ospite';
 let db = null, conto = OSPITE;
 export let persistente = true;
 export const pratiche = new Map();
+// Avvisa chi deve ricalcolare qualcosa quando cambiano i dati.
+let cambio = () => {};
+export const osserva = fn => { cambio = fn; };
 
 const apri = () => new Promise((ok, ko) => {
   const r = indexedDB.open('pratichine', 1);
@@ -33,13 +36,15 @@ export async function usaConto(c) {
   conto = c;
   pratiche.clear();
   for (const { conto: _, ...p } of righe) pratiche.set(p.id, p);
+  cambio();
 }
 export async function scrivi(p) {
   pratiche.set(p.id, p);
+  cambio();
   if (db) await tx('readwrite', s => s.put({ ...p, conto }));
 }
 export async function svuota(c) {
-  if (c === conto) pratiche.clear();
+  if (c === conto) { pratiche.clear(); cambio(); }
   if (db) await tx('readwrite', s => s.delete(intervallo(c)));
 }
 
