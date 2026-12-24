@@ -80,6 +80,8 @@ export const SEZIONI = [
       tx('s_estintori_note', 'Note estintori', { w: 3 }), { k: 's_recinzione', l: 'Altezza recinzione (m)', t: 'num' },
       { k: 's_cartelli', l: 'Cartelli', t: 'piu', o: ['Usurati', 'Non presenti', 'Mancano scritte'], w: 4 },
       { k: 's_note', l: 'Note al sopralluogo', t: 'area', w: 4 } ] } ] },
+
+  { id: 'impegni', titolo: 'Impegni', gruppi: [] }, // disegnata da app.js: gli impegni sono voci a parte
 ];
 
 export const CAMPI = SEZIONI.flatMap(s => s.gruppi.flatMap(g => g.campi.map(c => ({ ...c, sez: s.titolo, gruppo: g.titolo || '' }))));
@@ -119,3 +121,26 @@ export function richieste(d, anno = new Date().getFullYear()) {
   if (a > 1900 && anno - a >= 10 && !d.riq_cognome && !d.riq_nome) r.push(`Riqualificazione (collaudo decennale) del serbatoio, anno ${a}`);
   return r;
 }
+
+// Impegni: visite, scadenze e promemoria, legati a una pratica oppure no.
+export const SUGGERITI = ['Visita', 'Integrazioni da ricevere', 'Controllo documenti', 'Collaudo decennale serbatoio', 'Telefonare al proprietario'];
+export const MAX_AVVISO = 40320; // 4 settimane, limite di Google Calendar
+export function pulisciImpegno(d) {
+  const t = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', out = {};
+  out.cosa = t(d?.cosa, 200) || 'Impegno';
+  out.data = /^\d{4}-\d\d-\d\d$/.test(d?.data) ? d.data : '';
+  out.ora = /^([01]\d|2[0-3]):[0-5]\d$/.test(d?.ora) ? d.ora : '';
+  out.luogo = t(d?.luogo, 300); out.note = t(d?.note, 1000);
+  out.pratica = /^[\w-]{8,64}$/.test(d?.pratica) ? d.pratica : '';
+  out.avvisi = [...new Set((Array.isArray(d?.avvisi) ? d.avvisi : []).filter(m => Number.isInteger(m) && m >= 5 && m <= MAX_AVVISO))].sort((x, y) => x - y).slice(0, 5);
+  out.fatto = d?.fatto === true;
+  return out;
+}
+export function avviso(m) {
+  const [n, uno, tanti] = m % 10080 === 0 ? [m / 10080, 'settimana', 'settimane'] : m % 1440 === 0 ? [m / 1440, 'giorno', 'giorni']
+    : m % 60 === 0 ? [m / 60, 'ora', 'ore'] : [m, 'minuto', 'minuti'];
+  return `${n} ${n === 1 ? uno : tanti} prima`;
+}
+
+export const nome = d => [d.prop_cognome, d.prop_nome].filter(Boolean).join(' ');
+export const luogo = d => [[d.via, d.civico].filter(Boolean).join(' '), d.contrada, d.comune].filter(Boolean).join(', ');

@@ -1,5 +1,5 @@
 // Pratiche salvate sul dispositivo (IndexedDB), separate per account.
-import { pulisci } from './schema.js';
+import { pulisci, pulisciImpegno } from './schema.js';
 
 export const OSPITE = 'ospite';
 let db = null, conto = OSPITE;
@@ -43,9 +43,12 @@ export async function svuota(c) {
   if (db) await tx('readwrite', s => s.delete(intervallo(c)));
 }
 
+export const nuovoImpegno = d => ({ ...nuova(), tipo: 'impegno', d: pulisciImpegno(d) });
 export const nuova = () => ({ id: crypto.randomUUID(), creata: Date.now(), agg: 0, sinc: 0, d: {} });
 export const tocca = p => { p.agg = Math.max(Date.now(), p.agg + 1); return p; };
-export const vive = () => [...pratiche.values()].filter(p => !p.eliminata);
+export const vive = () => [...pratiche.values()].filter(p => !p.eliminata && !p.tipo);
+export const impegni = () => [...pratiche.values()].filter(p => !p.eliminata && p.tipo === 'impegno')
+  .sort((a, b) => (a.d.data + a.d.ora).localeCompare(b.d.data + b.d.ora));
 export const daSincronizzare = () => [...pratiche.values()].filter(p => p.agg !== p.sinc);
 
 // Forma usata fuori dal dispositivo (foglio Google e backup).
@@ -56,7 +59,8 @@ export function valida(j) {
   if (j?.formato !== 'pratichine' || !Array.isArray(j.pratiche)) throw new Error('Il file non è un archivio di Pratichine.');
   return j.pratiche.filter(p => p && /^[\w-]{8,64}$/.test(p.id) && Number.isFinite(p.agg)).map(p => ({
     id: p.id, creata: Number(p.creata) || p.agg, agg: p.agg, sinc: 0,
-    ...(p.eliminata ? { eliminata: true } : {}), d: p.eliminata ? {} : pulisci(p.d) }));
+    ...(p.tipo === 'impegno' ? { tipo: 'impegno' } : {}), ...(p.eliminata ? { eliminata: true } : {}),
+    d: p.eliminata ? {} : p.tipo === 'impegno' ? pulisciImpegno(p.d) : pulisci(p.d) }));
 }
 
 // Per ogni pratica vince la modifica più recente. Ritorna quante sono cambiate qui.

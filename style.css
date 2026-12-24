@@ -106,3 +106,24 @@ dialog::backdrop{background:#1a0f0ea6}dialog h2{font-size:25px;margin-bottom:10p
   #stampa dd{margin:0;font-weight:600;text-align:right;overflow-wrap:anywhere;white-space:pre-wrap}
   @page{size:A4;margin:14mm}
 }
+
+.mese{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:20px 0 14px}.mese h2{text-align:center}
+.giorni{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-bottom:32px}
+.giorni>.muto{text-align:center;font-size:14px}
+.giorni button{flex-direction:column;align-items:stretch;justify-content:flex-start;gap:3px;min-height:88px;padding:6px;text-align:left}
+.giorni b{font-weight:500}.giorni .oggi b{background:var(--rosso);color:#fff;border-radius:4px;padding:1px 6px;align-self:flex-start}
+.giorni [aria-pressed=true]{outline:2px solid var(--ink)}
+.ev{font-size:13px;line-height:1.25;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:3px;padding:2px 5px;background:var(--tenue)}
+.ev.attivo{background:var(--rosso);color:#fff}.ev.tardi{background:light-dark(#ffd9b0,#6b3d10)}
+.impegni button{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.5fr) minmax(0,1.5fr);gap:4px 20px;width:100%;padding:16px 8px;border:0;border-bottom:1px solid var(--riga);border-radius:0;background:none;text-align:left;align-items:start;font-weight:400;line-height:1.5}
+.impegni button:hover{background:var(--tenue)}
+.impegni+.azioni,.vuoto+.azioni{margin-top:18px}.azioni+.muto{margin-top:20px}
+dialog:has(form){width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}dialog .azioni{margin-top:16px}
+.nuovoavviso{margin-top:10px;flex-wrap:nowrap}.nuovoavviso input{flex:0 1 80px}.nuovoavviso select{flex:1 1 120px}
+form .manca{margin:12px 0 0}
+@media(max-width:760px){
+  nav{width:100%}nav a{padding:10px 8px}
+  .giorni button{min-height:52px;padding:4px;align-items:center}.giorni .oggi b{align-self:center}
+  .ev{font-size:0;flex:none;width:8px;height:8px;padding:0;border-radius:50%}
+  .impegni button{grid-template-columns:minmax(0,1fr)}
+}

@@ -20,7 +20,7 @@ Si fa una volta sola, dall'account proprietario del foglio.
 
 1. Nel foglio Google apri **Estensioni > Apps Script**.
 2. Sostituisci tutto con il contenuto di [`google/Codice.gs`](google/Codice.gs) (l’ID client è già dentro) e salva.
-3. Scegli la funzione `prepara` e premi **Esegui**. Google chiede le autorizzazioni e, dato che lo script è personale, può avvisare che l'app non è verificata: "Avanzate", poi continua. Nel foglio compaiono le schede **Pratiche** e **Utenti**.
+3. Scegli la funzione `prepara` e premi **Esegui**. Google chiede le autorizzazioni e, dato che lo script è personale, può avvisare che l'app non è verificata: "Avanzate", poi continua. Nel foglio compaiono le schede **Pratiche**, **Impegni** e **Utenti**, e in Google Calendar il calendario **Pratichine**. Il permesso richiesto da Google vale per tutti i calendari; lo script usa solo quello che ha creato.
 4. **Esegui il deployment > Nuovo deployment > App web**. Esegui come: **Me**. Chi ha accesso: **Chiunque**. Copia l'indirizzo che finisce con `/exec`.
 
 "Chiunque" vuol dire che lo script riceve le richieste del sito. Risponde solo a chi è entrato con Google e ha l'email nella scheda **Utenti**, e dà a ciascuno solo le proprie pratiche.
@@ -38,6 +38,14 @@ Se in futuro cambia `Codice.gs`, incolla la versione nuova e poi **Gestisci depl
 - Non cancellare le prime colonne nascoste: servono alla sincronizzazione.
 - Per abilitare un collega, aggiungi la sua email Google nella scheda **Utenti**. Avrà la sua area, separata.
 - Se la stessa pratica viene modificata su due dispositivi non sincronizzati, vale la modifica più recente dell'intera scheda.
+
+## Calendario e notifiche
+
+Gli impegni (visite, scadenze, promemoria) si programmano dal calendario del sito o dalla pratica, per qualsiasi data e anche senza una pratica. Ognuno ha le sue notifiche, fino a 5, da 5 minuti a 4 settimane prima.
+
+Stanno nella scheda **Impegni** del foglio e, per il proprietario del foglio, diventano eventi del calendario Google **Pratichine**. Le notifiche arrivano dall'app Google Calendar, anche a sito chiuso. Senza ora, l'evento va alle 9:00. Un impegno segnato come fatto sparisce da Google Calendar e resta nel sito.
+
+Le date si cambiano dal sito: gli eventi spostati a mano in Google Calendar non tornano indietro. I colleghi abilitati vedono il proprio calendario nel sito, ma senza notifiche.
 
 ## File
 

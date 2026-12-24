@@ -1,4 +1,4 @@
-import { SEZIONI, CAMPI, DOCUMENTI, testo, intestazione, richieste } from './schema.js';
+import { SEZIONI, CAMPI, DOCUMENTI, testo, intestazione, richieste, avviso as quando, nome as nomeDi, luogo as luogoDi, SUGGERITI, MAX_AVVISO } from './schema.js';
 import * as st from './store.js';
 import * as fg from './foglio.js';
 
@@ -57,7 +57,7 @@ async function entrato(u) {
       ricorda(u);
       await st.usaConto(u.sub);
       if (ospiti.length && await chiedi('Pratiche su questo dispositivo',
-        `Ci sono ${conta(ospiti.length)} inserite prima dell’accesso. Vuoi spostarle nella tua area personale?`,
+        'Ci sono dati inseriti prima dell’accesso. Vuoi spostarli nella tua area personale?',
         [['Sposta', 'si', 'primo']])) {
         await st.unisci(ospiti.map(({ conto: _, ...p }) => p), false);
         await st.svuota(st.OSPITE);
@@ -78,6 +78,8 @@ function sincronizza(muto) {
     } catch (e) { if (!muto) avviso(e.message); }
     finally {
       inCorso = null; stato();
+      if (rotta() === 'calendario') disegnaCalendario();
+      else if ($('impegni') && st.pratiche.get(aperta.id) === aperta) impegniPratica();
       // La scheda aperta è stata aggiornata da un altro dispositivo: si mostra la versione nuova.
       if (!attesa && aperta && rotta() === 'pratica-' + aperta.id && st.pratiche.has(aperta.id) && st.pratiche.get(aperta.id) !== aperta) disegna();
     }
@@ -95,7 +97,7 @@ async function esci() {
   await salvaOra();
   const n = st.daSincronizzare().length;
   const r = await chiedi('Uscire dall’area personale?', n
-    ? `Attenzione: ${conta(n)} con modifiche non ancora sul foglio Google. Se esci adesso, quelle modifiche vanno perse.`
+    ? `Attenzione: ${n === 1 ? 'una modifica non è ancora' : n + ' modifiche non sono ancora'} sul foglio Google. Se esci adesso, va perso quello che manca.`
     : 'Le pratiche vengono tolte da questo dispositivo e restano nel foglio Google.',
     [[n ? 'Esci e perdi le modifiche' : 'Esci', 'si', n ? 'via' : 'primo']]);
   if (!r) return;
@@ -127,6 +129,16 @@ async function salvaOra() {
   if (qui && qui !== aperta && qui.agg > aperta.agg) return;
   try { await st.scrivi(aperta); } catch { avviso('Salvataggio non riuscito: lo spazio del dispositivo potrebbe essere pieno.'); }
   stato();
+  // Numero, nome o indirizzo compaiono negli eventi del calendario: se cambiano, si aggiornano anche quelli.
+  if (base !== firma(aperta)) {
+    base = firma(aperta);
+    for (const i of st.impegni()) if (i.d.pratica === aperta.id && !i.d.fatto) await st.scrivi(st.tocca({ ...i }));
+  }
+  inviaTraPoco();
+}
+let base = '';
+const firma = p => JSON.stringify([fg.etichetta(p.d), fg.recapiti(p.d), p.d.coordinate]);
+function inviaTraPoco() {
   if (fg.collegato()) { clearTimeout(attesaInvio); attesaInvio = setTimeout(() => sincronizza(true), 4000); }
 }
 addEventListener('pagehide', salvaOra);
@@ -137,15 +149,15 @@ function statoTesto() {
   if (attesa) return 'Salvataggio…';
   if (!conto) return 'Salvato solo su questo dispositivo';
   const n = st.daSincronizzare().length;
-  return n ? `Salvato qui, ${n === 1 ? '1 pratica' : n + ' pratiche'} da inviare al foglio` : 'Sincronizzato con il foglio Google';
+  return n ? `Salvato qui, ${n === 1 ? '1 modifica' : n + ' modifiche'} da inviare al foglio` : 'Sincronizzato con il foglio Google';
 }
 function stato() { document.querySelectorAll('.stato').forEach(e => { e.textContent = statoTesto(); }); }
 
 /* ---------- dati derivati ---------- */
 const conta = n => n === 1 ? '1 pratica' : n + ' pratiche';
-const nome = p => [p.d.prop_cognome, p.d.prop_nome].filter(Boolean).join(' ');
+const nome = p => nomeDi(p.d);
 const titolo = p => (p.d.numero ? 'Pratica ' + p.d.numero : 'Pratica senza numero') + (nome(p) ? ' · ' + nome(p) : '');
-const luogo = p => [[p.d.via, p.d.civico].filter(Boolean).join(' '), p.d.contrada, p.d.comune].filter(Boolean).join(', ');
+const luogo = p => luogoDi(p.d);
 const mancanti = p => richieste(p.d);
 const aperti = p => DOCUMENTI.filter(c => !p.d[c.k]);
 const oggi = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
@@ -166,13 +178,17 @@ function filtrate() {
     .filter(p => { const t = norm(CAMPI.map(c => c.t === 'sn' ? '' : testo(c, p.d[c.k])).join(' ')); return parole.every(w => t.includes(w)); })
     .sort((a, b) => filtro.ordine === 'mancanti' ? mancanti(b).length - mancanti(a).length || b.agg - a.agg : b.agg - a.agg);
 }
+function prossima(p) {
+  const i = st.impegni().find(x => x.d.pratica === p.id && !x.d.fatto);
+  return i && [h('br'), `${i.d.cosa}: ${testo({ t: 'date' }, i.d.data)}${i.d.ora ? ', ' + i.d.ora : ''}`];
+}
 function righe() {
   const l = filtrate();
   $('risultati').replaceChildren(l.length ? h('ul', { class: 'elenco' }, l.map(p => h('li', null,
     h('a', { href: '#pratica-' + p.id },
       h('span', null, h('b', null, p.d.numero ? 'Pratica ' + p.d.numero : 'Pratica senza numero'), h('span', { class: 'muto' }, p.d.tipo?.join(', ') || 'Tipo da indicare')),
       h('span', null, nome(p) || 'Proprietario da indicare', h('br'), h('span', { class: 'muto' }, luogo(p) || 'Indirizzo da indicare')),
-      h('span', null, documenti(p))))))
+      h('span', null, documenti(p), ...(prossima(p) || []))))))
     : h('div', { class: 'vuoto' }, h('h3', null, st.vive().length ? 'Nessuna pratica trovata' : 'Ancora nessuna pratica'),
       h('p', null, st.vive().length ? 'Prova con meno parole o togli il filtro sul tipo.' : 'Premi “Nuova pratica” e compila la scheda come faresti sul foglio: si salva da sola.')));
 }
@@ -204,6 +220,124 @@ function disegnaElenco() {
       tendina('f-ordine', 'Ordina per', 'ordine', [['recenti', 'Ultima modifica'], ['mancanti', 'Cose da chiedere']])),
       h('div', { id: 'risultati' })));
   righe();
+}
+
+/* ---------- calendario ---------- */
+let mese = null, giorno = null;
+const iso = (a, m, g) => { const d = new Date(a, m, g, 12); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
+const aParole = (v, o) => new Date(v + 'T12:00').toLocaleDateString('it-IT', o);
+const praticaDi = i => st.vive().find(p => p.id === i.d.pratica);
+const daChiudere = i => !i.d.fatto && i.d.data < oggi();
+function voci(l, conPratica = true) {
+  return h('ul', { class: 'elenco impegni' }, l.map(i => {
+    const p = praticaDi(i), dove = i.d.luogo || (p && luogo(p));
+    return h('li', null, h('button', { type: 'button', onclick: () => impegno(i) },
+      h('span', null, h('b', null, aParole(i.d.data, { weekday: 'short', day: 'numeric', month: 'long', year: i.d.data.slice(0, 4) === oggi().slice(0, 4) ? undefined : 'numeric' }) + (i.d.ora ? ', ' + i.d.ora : '')),
+        i.d.fatto ? h('span', { class: 'muto' }, 'Fatto') : daChiudere(i) && h('span', { class: 'manca' }, 'Da chiudere')),
+      h('span', null, i.d.cosa, conPratica && p && h('br'), conPratica && p && h('span', { class: 'muto' }, titolo(p))),
+      h('span', { class: 'muto' }, dove || '', dove && h('br'), i.d.avvisi.length ? 'Avviso: ' + i.d.avvisi.map(quando).join(', ') : 'Nessuna notifica')));
+  }));
+}
+
+// Finestra per aggiungere o modificare un impegno.
+function impegno(i, iniziale = {}) {
+  const dlg = $('dialogo'), nuovo = !i;
+  i ??= st.nuovoImpegno({ cosa: ' ', data: oggi(), avvisi: [1440], ...iniziale });
+  const d = { ...i.d, cosa: nuovo ? iniziale.cosa || '' : i.d.cosa };
+  let avv = [...d.avvisi];
+  const casella = (id, eti, attr, cls) => h('div', { class: 'campo ' + (cls || 'w4') }, h('label', { for: id }, eti), h('input', { id, autocomplete: 'off', ...attr }));
+  const listaAvvisi = h('div', { class: 'scelte' });
+  const mostraAvvisi = () => listaAvvisi.replaceChildren(...(avv.length ? avv.map(m => h('button', { type: 'button', 'aria-label': 'Togli ' + quando(m), onclick: () => { avv = avv.filter(x => x !== m); mostraAvvisi(); } }, quando(m) + ' ×')) : [h('span', { class: 'muto' }, 'Nessuna notifica')]));
+  const errore = h('p', { class: 'manca', role: 'alert' });
+  const aggiungi = () => {
+    const m = Number($('i-n').value) * Number($('i-u').value);
+    if (!Number.isInteger(m) || m < 5 || m > MAX_AVVISO) { errore.textContent = 'Una notifica può arrivare da 5 minuti a 4 settimane prima.'; return; }
+    if (!avv.includes(m) && avv.length >= 5) { errore.textContent = 'Al massimo 5 notifiche per impegno.'; return; }
+    errore.textContent = '';
+    avv = [...new Set([...avv, m])].sort((a, b) => a - b); mostraAvvisi();
+  };
+  const salva = async (cambi = {}) => {
+    const v = { cosa: $('i-cosa').value.trim(), data: $('i-data').value, ora: $('i-ora').value, luogo: $('i-luogo').value.trim(), note: $('i-note').value.trim(), pratica: $('i-pratica').value };
+    if (!v.cosa) { errore.textContent = 'Scrivi di cosa si tratta.'; $('i-cosa').focus(); return; }
+    if (!v.data) { errore.textContent = 'Scegli il giorno.'; $('i-data').focus(); return; }
+    dlg.close();
+    await scriviImpegno({ ...i, d: { ...v, avvisi: avv, fatto: d.fatto, ...cambi } });
+    avviso(cambi.fatto ? 'Impegno chiuso.' : 'Impegno salvato.');
+  };
+  const pr = st.vive().sort((a, b) => titolo(a).localeCompare(titolo(b), 'it', { numeric: true }));
+  dlg.onclose = null;
+  dlg.replaceChildren(h('form', { novalidate: true, onsubmit: e => { e.preventDefault(); salva(); } }, h('h2', null, nuovo ? 'Nuovo impegno' : 'Impegno'),
+    h('div', { class: 'griglia' },
+      casella('i-cosa', 'Cosa', { value: d.cosa, list: 'i-idee', maxlength: 200, placeholder: 'Visita, controllo, scadenza…' }), h('datalist', { id: 'i-idee' }, SUGGERITI.map(x => h('option', { value: x }))),
+      casella('i-data', 'Giorno', { type: 'date', value: d.data }, 'w2'), casella('i-ora', 'Ora (vuota: 9:00)', { type: 'time', value: d.ora }, 'w2'),
+      h('div', { class: 'campo w4' }, h('label', { for: 'i-pratica' }, 'Pratica'), h('select', { id: 'i-pratica' }, h('option', { value: '' }, 'Nessuna, impegno libero'),
+        pr.map(p => h('option', { value: p.id, selected: p.id === d.pratica }, titolo(p))))),
+      casella('i-luogo', 'Luogo (vuoto: quello della pratica)', { value: d.luogo, maxlength: 300 }),
+      h('div', { class: 'campo w4' }, h('label', { for: 'i-note' }, 'Note'), h('textarea', { id: 'i-note', maxlength: 1000 }, d.note)),
+      h('div', { class: 'campo w4' }, h('span', { class: 'eti' }, 'Notifiche'), listaAvvisi,
+        h('div', { class: 'conbott nuovoavviso' }, h('input', { id: 'i-n', type: 'text', inputmode: 'numeric', value: '1', 'aria-label': 'Quanto prima' }),
+          h('select', { id: 'i-u', 'aria-label': 'Unità' }, [[1, 'minuti'], [60, 'ore'], [1440, 'giorni'], [10080, 'settimane']].map(([v, t]) => h('option', { value: v, selected: v === 1440 }, t))),
+          bott('Aggiungi', aggiungi)))),
+    errore, h('div', { class: 'azioni' }, h('button', { type: 'submit', class: 'primo' }, 'Salva'),
+      !nuovo && bott(d.fatto ? 'Riapri' : 'Segna fatto', () => salva({ fatto: !d.fatto })),
+      !nuovo && bott('Elimina', async () => { dlg.close(); await togliImpegno(i); }, 'via'), bott('Annulla', () => dlg.close()))));
+  mostraAvvisi();
+  dlg.showModal();
+}
+async function scriviImpegno(i) {
+  try { await st.scrivi(st.tocca({ ...i, d: st.nuovoImpegno(i.d).d })); } catch { avviso('Salvataggio non riuscito: lo spazio del dispositivo potrebbe essere pieno.'); }
+  inviaTraPoco(); aggiornaImpegni();
+}
+async function togliImpegno(i) {
+  await st.scrivi(st.tocca({ ...i, eliminata: true, d: {} }));
+  inviaTraPoco(); aggiornaImpegni();
+  avviso('Impegno eliminato.', ['Ripristina', () => { const { eliminata: _, ...q } = st.pratiche.get(i.id) || i; return scriviImpegno({ ...q, d: i.d }); }]);
+}
+// Ridisegna solo dove si vedono gli impegni, senza toccare i campi che si stanno compilando.
+function aggiornaImpegni() {
+  if (rotta() === 'calendario') disegnaCalendario();
+  else if ($('impegni')) impegniPratica();
+  else if ($('risultati')) righe();
+  stato();
+}
+function impegniPratica() {
+  const l = st.impegni().filter(i => i.d.pratica === aperta.id);
+  $('impegni').replaceChildren(l.length ? voci(l, false) : h('p', { class: 'muto' }, 'Nessun impegno per questa pratica.'),
+    h('div', { class: 'azioni' }, bott('Nuovo impegno', async () => {
+      // La pratica deve esistere prima di poterle legare un impegno.
+      if (!st.pratiche.has(aperta.id)) await st.scrivi(st.tocca(aperta));
+      impegno(null, { pratica: aperta.id });
+    }, 'primo')), h('p', { class: 'muto' }, notifiche()));
+}
+function notifiche() {
+  if (cornice || !fg.configurato) return 'Le notifiche sul telefono si attivano quando il sito è collegato a Google.';
+  if (!conto) return 'Per ricevere le notifiche sul telefono entra con Google dall’area personale.';
+  if (fg.calendario === 'no') return 'Questo account vede il calendario qui, ma le notifiche arrivano solo al proprietario del foglio.';
+  if (fg.calendario && fg.calendario !== 'si') return 'Google Calendar non è stato aggiornato: ' + fg.calendario + ' Si riprova alla prossima sincronizzazione.';
+  return 'Le notifiche arrivano da Google Calendar, nel calendario “Pratichine”: sul telefono serve l’app con questo stesso account.';
+}
+function disegnaCalendario() {
+  const g = oggi(), ev = st.impegni();
+  mese ??= g.slice(0, 7);
+  const [a, m] = mese.split('-').map(Number), primo = (new Date(a, m - 1, 1).getDay() + 6) % 7, quanti = new Date(a, m, 0).getDate();
+  const sposta = n => () => { mese = iso(a, m - 1 + n, 1).slice(0, 7); giorno = null; disegnaCalendario(); };
+  const celle = Array.from({ length: Math.ceil((primo + quanti) / 7) * 7 }, (_, i) => {
+    const n = i - primo + 1;
+    if (n < 1 || n > quanti) return h('span');
+    const d = iso(a, m - 1, n), qui = ev.filter(e => e.d.data === d);
+    return h('button', { type: 'button', 'data-g': d, class: d === g && 'oggi', 'aria-pressed': String(giorno === d),
+      'aria-label': aParole(d, { day: 'numeric', month: 'long' }) + (qui.length ? ', ' + qui.map(e => e.d.cosa).join(', ') : ''),
+      onclick: () => { giorno = giorno === d ? null : d; disegnaCalendario(); document.querySelector(`[data-g="${d}"]`)?.focus(); } },
+      h('b', null, String(n)), qui.slice(0, 2).map(e => h('span', { class: 'ev' + (e.d.fatto ? '' : daChiudere(e) ? ' tardi' : ' attivo') }, (e.d.ora ? e.d.ora + ' ' : '') + e.d.cosa)), qui.length > 2 && h('span', { class: 'ev' }, '+' + (qui.length - 2)));
+  });
+  const lista = giorno ? ev.filter(e => e.d.data === giorno) : ev.filter(e => !e.d.fatto);
+  vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Calendario'), h('div', { class: 'mese' },
+    bott('Mese prima', sposta(-1)), h('h2', null, aParole(mese + '-01', { month: 'long', year: 'numeric' })), bott('Mese dopo', sposta(1))),
+    h('div', { class: 'giorni' }, ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'].map(x => h('span', { class: 'muto' }, x)), celle),
+    h('h2', null, giorno ? aParole(giorno, { weekday: 'long', day: 'numeric', month: 'long' }) : 'In programma'),
+    lista.length ? voci(lista) : h('p', { class: 'vuoto' }, giorno ? 'Niente in programma.' : 'Niente in programma. Puoi aggiungere visite, scadenze e promemoria per qualsiasi giorno, anche senza una pratica.'),
+    h('div', { class: 'azioni' }, bott(giorno ? 'Nuovo impegno in questo giorno' : 'Nuovo impegno', () => impegno(null, giorno ? { data: giorno } : {}), 'primo')),
+    h('p', { class: 'muto' }, notifiche())));
 }
 
 /* ---------- scheda ---------- */
@@ -276,12 +410,14 @@ function apriSezione(id) {
     if (b.dataset.s === id) $('schede').scrollTo({ left: b.offsetLeft - 60 });
   }
   const vai = (t, d) => SEZIONI[i + d] && bott(t + SEZIONI[i + d].titolo, () => { apriSezione(SEZIONI[i + d].id); scrollTo(0, 0); }, d > 0 ? 'primo' : null);
-  $('sezione').replaceChildren(h('div', { class: 'sezione' }, h('h2', null, s.titolo), id === 'documenti' && h('div', { id: 'chiedere', class: 'evid' }), s.gruppi.map(g => h('fieldset', { class: g.evid && 'evid' },
+  $('sezione').replaceChildren(h('div', { class: 'sezione' }, h('h2', null, s.titolo), id === 'impegni' && h('div', { id: 'impegni' }), id === 'documenti' && h('div', { id: 'chiedere', class: 'evid' }), s.gruppi.map(g => h('fieldset', { class: g.evid && 'evid' },
     g.titolo && h('legend', null, g.titolo), h('div', { class: g.righe ? 'righe' : 'griglia' + (id === 'soggetti' ? ' sog' : '') }, g.campi.map(campo))))),
     h('div', { class: 'passi' }, vai('Indietro: ', -1) || h('a', { class: 'bott', href: '#elenco' }, 'Torna alle pratiche'), vai('Avanti: ', 1) || h('a', { class: 'bott primo', href: '#elenco' }, 'Finito')));
   suggerimento(); riassunto();
+  if (id === 'impegni') impegniPratica();
 }
 function disegnaScheda() {
+  base = firma(aperta);
   vista.replaceChildren(h('div', { class: 'scheda-testa' }, h('h1', { id: 'titolo' }), h('p', { id: 'riassunto', class: 'riassunto' }),
     h('div', { class: 'schede', id: 'schede' }, SEZIONI.map(s => h('a', { href: '#', 'data-s': s.id, onclick: e => { e.preventDefault(); apriSezione(s.id); scrollTo(0, 0); } }, s.titolo)))),
     h('div', { class: 'corpo' }, h('div', { id: 'sezione' }), h('div', { class: 'azioni' },
@@ -289,19 +425,23 @@ function disegnaScheda() {
   apriSezione(sezione);
 }
 async function elimina() {
-  if (!await chiedi('Eliminare la pratica?', titolo(aperta) + ' sparirà anche dagli altri dispositivi collegati.', [['Elimina', 'si', 'via']])) return;
+  if (!await chiedi('Eliminare la pratica?', titolo(aperta) + ' e i suoi impegni spariranno anche dagli altri dispositivi collegati.', [['Elimina', 'si', 'via']])) return;
   clearTimeout(attesa); attesa = null;
-  const p = aperta, prima = p.d;
+  const p = aperta, prima = p.d, legati = st.impegni().filter(i => i.d.pratica === p.id);
   if (st.pratiche.has(p.id)) await st.scrivi(st.tocca({ ...p, eliminata: true, d: {} }));
+  for (const i of legati) await st.scrivi(st.tocca({ ...i, eliminata: true, d: {} }));
+  inviaTraPoco();
   location.hash = 'elenco';
   avviso('Pratica eliminata.', ['Ripristina', async () => {
     const { eliminata: _, ...q } = st.pratiche.get(p.id) || p;
     await st.scrivi(st.tocca({ ...q, d: prima }));
+    for (const i of legati) { const { eliminata: _, ...r } = st.pratiche.get(i.id) || i; await st.scrivi(st.tocca({ ...r, d: i.d })); }
+    inviaTraPoco();
     disegna();
   }]);
 }
 function stampa(p) {
-  $('stampa').replaceChildren(h('h1', null, titolo(p)), h('p', null, luogo(p)), ...SEZIONI.flatMap(s => [h('h2', null, s.titolo),
+  $('stampa').replaceChildren(h('h1', null, titolo(p)), h('p', null, luogo(p)), ...SEZIONI.filter(s => s.gruppi.length).flatMap(s => [h('h2', null, s.titolo),
     ...s.gruppi.flatMap(g => [g.titolo && h('h3', null, g.titolo), h('dl', null, g.campi.map(c => h('div', null, h('dt', null, c.eti || c.l), h('dd', null, testo(c, p.d[c.k]) || '–'))))])].filter(Boolean)));
 }
 
@@ -326,7 +466,7 @@ async function importa(e) {
   try {
     let j; try { j = JSON.parse(await f.text()); } catch { throw new Error('Il file non è un archivio di Pratichine.'); }
     const n = await st.unisci(st.valida(j), false);
-    avviso(n ? 'Importazione riuscita: ' + conta(n) + '.' : 'Nessuna novità: avevi già tutto.');
+    avviso(n ? `Importazione riuscita: ${n === 1 ? '1 voce' : n + ' voci'} tra pratiche e impegni.` : 'Nessuna novità: avevi già tutto.');
     if (fg.collegato()) sincronizza(true);
   } catch (err) { avviso(err.message); }
   e.target.value = '';
@@ -351,7 +491,7 @@ function disegnaArea() {
       : invito ? [h('p', null, 'Aggiungi Pratichine alle app del dispositivo. Funziona anche senza connessione.'), bott('Installa', async () => { const i = invito; invito = null; await i.prompt(); disegna(); }, 'primo')]
       : h('p', null, 'In Chrome apri il menu e scegli “Installa app” o “Aggiungi a schermata Home”. Su iPhone, in Safari, usa Condividi e poi “Aggiungi alla schermata Home”.')),
     h('div', null, h('h2', null, 'Copie ed Excel'), cornice ? h('p', null, 'Backup ed esportazione per Excel sono disponibili sul sito pubblicato.')
-      : [h('p', null, 'Il backup contiene tutte le pratiche e si può reimportare. Il file per Excel serve per elenchi e statistiche. Contengono dati personali: conservali con cura.'),
+      : [h('p', null, 'Il backup contiene tutte le pratiche e gli impegni e si può reimportare. Il file per Excel serve per elenchi e statistiche. Contengono dati personali: conservali con cura.'),
         h('div', { class: 'azioni' }, bott('Scarica backup', () => scarica(`pratichine-${oggi()}.json`, 'application/json', JSON.stringify(st.esporta(), null, 1))),
           bott('Scarica per Excel', () => scarica(`pratichine-${oggi()}.csv`, 'text/csv', csv())), bott('Importa backup', () => $('file').click())),
         h('input', { type: 'file', id: 'file', accept: '.json,application/json', hidden: true, onchange: importa })]),
@@ -373,9 +513,10 @@ function disegna() {
     if (p && !p.eliminata) { if (aperta?.id !== id) sezione = 'pratica'; aperta = p; disegnaScheda(); }
     else if (aperta?.id === id && !p) disegnaScheda();
     else { history.replaceState(null, '', '#elenco'); disegnaElenco(); }
-  } else if (r === 'area') { disegnaArea(); bottoneGoogle(); }
+  } else if (r === 'calendario') disegnaCalendario();
+  else if (r === 'area') { disegnaArea(); bottoneGoogle(); }
   else disegnaElenco();
-  for (const a of document.querySelectorAll('nav a')) a.hash.slice(1) === (r === 'area' ? 'area' : 'elenco') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  for (const a of document.querySelectorAll('nav a')) a.hash.slice(1) === (['area', 'calendario'].includes(r) ? r : 'elenco') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
 }
 addEventListener('hashchange', async () => { await salvaOra(); disegna(); scrollTo(0, 0); vista.focus({ preventScroll: true }); });
 

@@ -1,6 +1,6 @@
 // Accesso con Google e archivio nel foglio Google, attraverso lo script google/Codice.gs.
 import { GOOGLE_CLIENT_ID, SCRIPT_URL } from './config.js';
-import { CAMPI, intestazione, testo } from './schema.js';
+import { CAMPI, intestazione, testo, avviso, nome, luogo } from './schema.js';
 import { daSincronizzare, valida, unisci, pratiche, scrivi, pulita } from './store.js';
 
 let gettone = null, scade = 0, account = null;
@@ -47,7 +47,28 @@ const visto = () => { try { return Number(localStorage.getItem(segno())) || 0; }
 export function dimentica(sub) { try { localStorage.removeItem('pr-visto-' + sub); } catch { /* niente da togliere */ } }
 
 // Valori leggibili per le colonne del foglio.
-const mostra = p => p.eliminata ? {} : Object.fromEntries(CAMPI.map(c => [intestazione(c), testo(c, p.d[c.k])]));
+const diImpegno = i => pratiche.get(i.d.pratica)?.d || {};
+function mostra(p) {
+  if (p.eliminata) return {};
+  if (p.tipo !== 'impegno') return Object.fromEntries(CAMPI.map(c => [intestazione(c), testo(c, p.d[c.k])]));
+  const d = p.d, q = diImpegno(p);
+  return { Impegno: d.cosa, Giorno: d.data.split('-').reverse().join('/'), Ora: d.ora, 'Pratica n°': q.numero || '', Ditta: nome(q),
+    Luogo: d.luogo || luogo(q), Note: d.note, Notifiche: d.avvisi.map(avviso).join(', '), Fatto: d.fatto ? 'Sì' : 'No' };
+}
+
+// Evento che lo script crea in Google Calendar: le notifiche arrivano anche a sito chiuso.
+export const etichetta = q => [q.numero && 'pratica ' + q.numero, nome(q)].filter(Boolean).join(' · ');
+export const recapiti = q => [luogo(q), q.prop_tel && 'Proprietario: ' + q.prop_tel, q.altro_tel && 'Inquilino o altro: ' + q.altro_tel, q.tec_tel && 'Tecnico: ' + q.tec_tel].filter(Boolean);
+function evento(p) {
+  if (p.eliminata || p.tipo !== 'impegno' || p.d.fatto || !p.d.data) return null;
+  const d = p.d, q = diImpegno(p);
+  return { data: d.data, ora: d.ora, avvisi: d.avvisi, luogo: d.luogo || q.coordinate || luogo(q),
+    titolo: [d.cosa, etichetta(q)].filter(Boolean).join(' · '),
+    note: [d.note, ...recapiti(q), location.origin + location.pathname + (d.pratica ? '#pratica-' + d.pratica : '#calendario')].filter(Boolean).join('\n') };
+}
+
+// Dopo la prima sincronizzazione: 'si', 'no' (account senza calendario) o il testo dell'errore.
+export let calendario = '';
 
 export async function sincronizza() {
   // Il punto "già visto" vale solo se le pratiche sono davvero su questo dispositivo.
@@ -58,7 +79,7 @@ export async function sincronizza() {
     try {
       // text/plain evita la richiesta preliminare che Apps Script non sa gestire.
       r = await fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ gettone, dal, pratiche: invio.map(p => ({ ...pulita(p), mostra: mostra(p) })) }) });
+        body: JSON.stringify({ gettone, dal, pratiche: invio.map(p => ({ ...pulita(p), mostra: mostra(p), evento: evento(p) })) }) });
       if (!r.ok) throw 0;
       r = await r.json();
     } catch { throw new Error('Il foglio Google non risponde: le pratiche restano salvate qui.'); }
@@ -73,6 +94,7 @@ export async function sincronizza() {
     }
     dal = r.visto;
     try { localStorage.setItem(segno(), dal); } catch { /* la prossima volta rilegge tutto */ }
-    if (invio.length < 50) return;
+    calendario = r.calendario;
+    if (invio.length < 50 && !(r.eventiRimasti && calendario === 'si')) return;
   }
 }
