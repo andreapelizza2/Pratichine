@@ -47,6 +47,14 @@ Stanno nella scheda **Impegni** del foglio e, per il proprietario del foglio, di
 
 Le date si cambiano dal sito: gli eventi spostati a mano in Google Calendar non tornano indietro. I colleghi abilitati vedono il proprio calendario nel sito, ma senza notifiche.
 
+## App Android
+
+La cartella `android/` contiene un'app che apre questo sito e mostra gli avvisi degli impegni come notifiche proprie, anche da chiusa e dopo un riavvio del telefono. Il sito si aggiorna da solo dentro l'app: serve un APK nuovo solo se cambia `android/`.
+
+- **Notifiche:** a ogni modifica il sito passa all'app l'elenco degli avvisi futuri (`ponte.js`). Un impegno inserito su un altro dispositivo viene notificato solo dopo che l'app è stata aperta e si è sincronizzata.
+- **Accesso Google:** Google lo blocca nelle app che mostrano un sito, quindi lo fa Android. Nello stesso progetto Google Cloud dell'ID client web serve un secondo client, di tipo **Android**, con pacchetto `it.pratichine.app` e l'impronta SHA-1 della chiave di firma. Il suo ID non va scritto da nessuna parte.
+- **APK:** GitHub Actions lo compila e lo prova su un telefono emulato a ogni modifica. Esce senza firma. Si firma a parte con `apksigner`, sempre con la stessa chiave, che **non va messa nel repository**. Prima di ogni nuova consegna aumenta `versionCode` in `android/app/build.gradle`.
+
 ## File
 
 | File | Contenuto |
@@ -55,6 +63,7 @@ Le date si cambiano dal sito: gli eventi spostati a mano in Google Calendar non 
 | `app.js`, `style.css` | Pagine e aspetto |
 | `store.js` | Archivio sul dispositivo |
 | `foglio.js`, `google/Codice.gs` | Accesso e sincronizzazione |
+| `ponte.js`, `android/` | App Android |
 | `sw.js` | Uso senza connessione |
 | `esempi.js` | Esempi inventati, usati solo nelle anteprime |
 | `icons/` | Logo |
