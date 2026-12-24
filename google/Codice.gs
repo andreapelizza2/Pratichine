@@ -5,7 +5,7 @@
  */
 
 // Lo stesso ID client scritto in config.js
-const CLIENT_ID = 'INCOLLA_QUI_ID_CLIENT';
+const CLIENT_ID = '200230532958-79hn0ncbog798i0uft8iccnbjde7g6lr.apps.googleusercontent.com';
 
 const TECNICHE = ['ID', 'Versione', 'Ricevuta', 'Eliminata', 'Dati']; // colonne nascoste
 const VISIBILI = ['Account', 'Ultima modifica'];

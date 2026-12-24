@@ -19,7 +19,7 @@ Si fa una volta sola, dall'account proprietario del foglio.
 **2. Script nel foglio**
 
 1. Nel foglio Google apri **Estensioni > Apps Script**.
-2. Sostituisci tutto con il contenuto di [`google/Codice.gs`](google/Codice.gs) e metti l'ID client al posto di `INCOLLA_QUI_ID_CLIENT`. Salva.
+2. Sostituisci tutto con il contenuto di [`google/Codice.gs`](google/Codice.gs) (l’ID client è già dentro) e salva.
 3. Scegli la funzione `prepara` e premi **Esegui**. Google chiede le autorizzazioni e, dato che lo script è personale, può avvisare che l'app non è verificata: "Avanzate", poi continua. Nel foglio compaiono le schede **Pratiche** e **Utenti**.
 4. **Esegui il deployment > Nuovo deployment > App web**. Esegui come: **Me**. Chi ha accesso: **Chiunque**. Copia l'indirizzo che finisce con `/exec`.
 
