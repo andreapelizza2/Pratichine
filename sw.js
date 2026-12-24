@@ -1,5 +1,5 @@
 // Rete prima, copia locale se manca la connessione. Non tocca mai le richieste a Google.
-const CACHE = 'pratichine-7';
+const CACHE = 'pratichine-8';
 const FILES = ['./', 'style.css', 'config.js', 'schema.js', 'store.js', 'ponte.js', 'foglio.js', 'accesso.js', 'blocco.js', 'turni.js', 'app.js', 'manifest.webmanifest',
   'icons/logo.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-500-normal.woff2',
