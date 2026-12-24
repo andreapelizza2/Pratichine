@@ -119,3 +119,8 @@ export function pulsanteGoogle(box, ricevi) {
   prepara(ricevi).then(() => box.isConnected && google.accounts.id.renderButton(box, { theme: 'outline', size: 'large', text: 'signin_with', locale: 'it' }))
     .catch(e => { box.textContent = e.message; });
 }
+
+// Ora di Google scritta nel gettone, vecchia al massimo di un'ora. Serve dove l'orologio del dispositivo non basta.
+export function oraGoogle() {
+  try { return leggi(gettone).iat * 1000 || 0; } catch { return 0; }
+}

@@ -55,8 +55,9 @@ export const profilo = () => pulisciProfilo(pratiche.get(PROFILO)?.d);
 export const salvaProfilo = d => scrivi(tocca({ ...(pratiche.get(PROFILO) || nuova()), id: PROFILO, tipo: 'profilo', d: pulisciProfilo(d) }));
 export const nuova = () => ({ id: crypto.randomUUID(), creata: Date.now(), agg: 0, sinc: 0, d: {} });
 export const tocca = p => { p.agg = Math.max(Date.now(), p.agg + 1); return p; };
-export const vive = () => [...pratiche.values()].filter(p => !p.eliminata && !p.tipo);
-export const impegni = () => [...pratiche.values()].filter(p => !p.eliminata && p.tipo === 'impegno')
+export const vive = () => [...pratiche.values()].filter(p => !p.eliminata && !p.tipo && !p.d.cestino);
+export const cestino = () => [...pratiche.values()].filter(p => !p.eliminata && !p.tipo && p.d.cestino);
+export const impegni = () => [...pratiche.values()].filter(p => !p.eliminata && p.tipo === 'impegno' && !pratiche.get(p.d.pratica)?.d.cestino)
   .sort((a, b) => (a.d.data + a.d.ora).localeCompare(b.d.data + b.d.ora));
 export const daSincronizzare = () => [...pratiche.values()].filter(p => p.agg !== p.sinc);
 

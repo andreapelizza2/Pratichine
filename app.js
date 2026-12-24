@@ -1,5 +1,5 @@
 import { SEZIONI, CAMPI, DOCUMENTI, testo, intestazione, richieste, avviso as quando, nome as nomeDi, luogo as luogoDi, SUGGERITI, MAX_AVVISO, COMANDI, QUALIFICHE,
-  PASSI, LIMITE, PREAVVISO, semaforo, scadenza, esitoNota } from './schema.js';
+  PASSI, LIMITE, PREAVVISO, CESTINO, CESTINO_AVVISO, piuGiorni, semaforo, scadenza, esitoNota } from './schema.js';
 import { AVVISI_EMAIL } from './config.js';
 import * as st from './store.js';
 import * as fg from './foglio.js';
@@ -86,13 +86,17 @@ let inCorso = null, ripeti = false;
 function sincronizza(muto, approva) {
   if (inCorso) { ripeti = true; return inCorso; }
   inCorso = (async () => {
+    const versioni = () => [...st.pratiche.values()].map(p => p.id + p.agg).join(), prima = versioni();
     try {
       do { ripeti = false; await fg.sincronizza(approva); approva = undefined; } while (ripeti);
+      await svuotaCestino(ac.oraGoogle());
       if (!muto) avviso('Pratiche sincronizzate con il foglio Google.');
     } catch (e) { if (!muto) avviso(e.message); }
     finally {
       inCorso = null; stato();
       if (rotta() === 'calendario') disegnaCalendario();
+      // L'elenco mostra subito quello che è arrivato, senza togliere il cursore dalla ricerca.
+      else if ($('scheda-elenco') && !bloccato) { if (prima !== versioni()) document.activeElement?.id === 'cerca' ? righe() : disegnaElenco(); }
       else if ($('impegni') && aperta && st.pratiche.get(aperta.id) === aperta) impegniPratica();
       // La scheda aperta è stata aggiornata da un altro dispositivo: si mostra la versione nuova.
       if (!attesa && aperta && rotta() === 'pratica-' + aperta.id && st.pratiche.has(aperta.id) && st.pratiche.get(aperta.id) !== aperta) disegna();
@@ -223,6 +227,40 @@ const scadenze = () => st.vive().filter(p => scadenza(p.d)).map(p => ({ id: p.id
   d: { cosa: 'Scadenza integrazioni', data: scadenza(p.d).limite, ora: '', luogo: '', note: '', pratica: p.id, avvisi: [(LIMITE - PREAVVISO) * 1440], fatto: false } }));
 const tuttiImpegni = () => [...st.impegni(), ...scadenze()].sort((a, b) => (a.d.data + a.d.ora).localeCompare(b.d.data + b.d.ora));
 
+/* ---------- cestino ---------- */
+const spariscono = p => piuGiorni(p.d.cestino, CESTINO);
+const restano = p => Math.round((Date.parse(spariscono(p)) - Date.parse(oggi())) / 864e5);
+const quasi = () => st.cestino().filter(p => restano(p) <= CESTINO - CESTINO_AVVISO);
+// Cancella per sempre le pratiche scadute. Con l'account si fa solo subito dopo una sincronizzazione riuscita, così
+// un ripristino fatto altrove è già arrivato, e solo se anche l'ora di Google è oltre la scadenza.
+async function svuotaCestino(ora) {
+  const giorno = new Date(Math.min(Date.now(), ora + 36e5)).toISOString().slice(0, 10);
+  const via = st.cestino().filter(p => spariscono(p) <= giorno && spariscono(p) <= oggi());
+  for (const p of via) {
+    for (const i of [...st.pratiche.values()]) if (i.tipo === 'impegno' && !i.eliminata && i.d.pratica === p.id) await st.scrivi(st.tocca({ ...i, eliminata: true, d: {} }));
+    await st.scrivi(st.tocca({ ...p, eliminata: true, d: {} }));
+  }
+  if (via.length) inviaTraPoco();
+}
+async function ripristina(id) {
+  const p = st.pratiche.get(id);
+  if (!p || p.eliminata) return;
+  const { cestino: _, ...d } = p.d;
+  await st.scrivi(st.tocca({ ...p, d }));
+  inviaTraPoco(); disegna();
+  avviso('Pratica ripristinata.', ['Apri', () => { location.hash = 'pratica-' + id; }]);
+}
+function righeCestino() {
+  const l = st.cestino().sort((a, b) => a.d.cestino.localeCompare(b.d.cestino)), it = v => testo({ t: 'date' }, v);
+  return l.length ? [h('p', null, `Le pratiche eliminate restano qui ${CESTINO} giorni, poi si cancellano per sempre, anche dal foglio Google.`),
+    h('ul', { class: 'elenco cestino' }, l.map(p => { const n = restano(p), presto = n <= CESTINO - CESTINO_AVVISO; return h('li', null,
+      h('span', null, h('b', null, p.d.numero ? 'Pratica ' + p.d.numero : 'Pratica senza numero'), nome(p) || 'Proprietario da indicare', h('br'), h('span', { class: 'muto' }, luogo(p) || 'Indirizzo da indicare')),
+      h('span', null, 'Eliminata il ' + it(p.d.cestino), h('br'), h('span', { class: presto ? 'manca' : 'muto' },
+        presto && 'Sei sicuro di volerla eliminare? ', n <= 0 ? 'Si cancella alla prossima sincronizzazione.' : `Si cancella il ${it(spariscono(p))}, ${n === 1 ? 'manca 1 giorno' : `mancano ${n} giorni`}.`)),
+      bott('Ripristina', () => ripristina(p.id), presto ? 'primo' : null)); }))]
+    : [h('div', { class: 'vuoto' }, h('h3', null, 'Il cestino è vuoto'), h('p', null, `Le pratiche eliminate restano qui ${CESTINO} giorni e si possono ripristinare.`))];
+}
+
 /* ---------- elenco ---------- */
 const filtro = { q: '', tipo: '', stato: '', ordine: 'recenti' };
 const inCorsoOra = () => st.vive().filter(p => !p.d.conclusa), concluse = () => st.vive().filter(p => p.d.conclusa);
@@ -266,19 +304,23 @@ function bombolone() {
   return d.firstChild;
 }
 function disegnaElenco() {
-  const n = inCorsoOra().length, a = concluse().length;
+  $('vai-pratiche').classList.toggle('avvisa', quasi().length > 0);
+  const n = inCorsoOra().length, a = concluse().length, c = st.cestino().length, presto = quasi().length, qui = rotta() === 'cestino';
   vista.replaceChildren(
     h('section', { class: 'fascia' }, h('div', null, h('h1', null, 'Le tue pratiche'),
       h('p', null, n || a ? `${conta(n)} in corso, ${a} in archivio. ` : 'La check list del sopralluogo, sul telefono e sul computer. ', h('span', { class: 'stato' }, statoTesto()), '.'),
       h('a', { class: 'bott primo', href: '#nuova' }, 'Nuova pratica')), bombolone()),
     cornice && h('p', { class: 'nota' }, 'Anteprima con due pratiche di esempio inventate. Accesso Google, stampa, file e installazione funzionano solo sul sito pubblicato.') || '',
-    h('section', { class: 'corpo' }, linguette(archivio() ? 'archivio' : 'elenco', [['elenco', 'In corso'], ['archivio', 'Archivio']], 'Pratiche'), h('div', { class: 'filtri' },
+    h('section', { class: 'corpo', id: 'scheda-elenco' }, presto > 0 && !qui && h('p', { class: 'conclusa' }, h('span', null, presto === 1 ? 'Una pratica nel cestino sta per essere cancellata per sempre.' : presto + ' pratiche nel cestino stanno per essere cancellate per sempre.'), h('a', { class: 'bott', href: '#cestino' }, 'Vai al cestino')),
+      linguette(qui ? 'cestino' : archivio() ? 'archivio' : 'elenco', [['elenco', 'In corso'], ['archivio', 'Archivio'],
+        ['cestino', ['Cestino', c > 0 && h('span', { class: 'pallino' + (presto ? ' presto' : ''), 'aria-label': (c === 1 ? '1 pratica eliminata' : c + ' pratiche eliminate') + (presto ? ', cancellazione vicina' : '') }, String(c))]]], 'Pratiche'),
+      qui ? righeCestino() : [h('div', { class: 'filtri' },
       h('label', { for: 'cerca' }, 'Cerca', h('input', { id: 'cerca', type: 'search', value: filtro.q, placeholder: 'Numero, nome, comune, matricola', oninput: e => { filtro.q = e.target.value; righe(); } })),
       tendina('f-stato', 'Stato', 'stato', [['', 'Tutti'], ...['Aperta', 'Idoneo', 'Integrazioni', 'Non idoneo'].map(x => [x, x])]),
       tendina('f-tipo', 'Tipo', 'tipo', [['', 'Tutti'], ...CAMPI.find(c => c.k === 'tipo').o.map(o => [o, o])]),
       tendina('f-ordine', 'Ordina per', 'ordine', [['recenti', 'Ultima modifica'], ['mancanti', 'Cose da chiedere']])),
-      h('div', { id: 'risultati' })));
-  righe();
+      h('div', { id: 'risultati' })]));
+  if (!qui) righe();
 }
 
 /* ---------- calendario ---------- */
@@ -791,20 +833,16 @@ function disegnaScheda() {
   apriSezione(sezione);
 }
 async function elimina() {
-  if (!await chiedi('Eliminare la pratica?', titolo(aperta) + ' e i suoi impegni spariranno anche dagli altri dispositivi collegati.', [['Elimina', 'si', 'via']])) return;
-  clearTimeout(attesa); attesa = null;
-  const p = aperta, prima = p.d, legati = st.impegni().filter(i => i.d.pratica === p.id);
-  if (st.pratiche.has(p.id)) await st.scrivi(st.tocca({ ...p, eliminata: true, d: {} }));
-  for (const i of legati) await st.scrivi(st.tocca({ ...i, eliminata: true, d: {} }));
+  await salvaOra();
+  const p = aperta;
+  if (!st.pratiche.has(p.id)) { location.hash = 'elenco'; return; } // appena aperta e mai compilata
+  if (!await chiedi('Eliminare la pratica?', `${titolo(p)} e i suoi impegni passano nel cestino, su tutti i tuoi dispositivi.`, [['Continua', 'si', 'via']])) return;
+  if (!await chiedi('Sei sicuro di voler eliminare questa pratica?', `${titolo(p)}. Potrai ripristinarla per ${CESTINO} giorni, poi si cancella per sempre.`, [['Sì, elimina', 'si', 'via']], 'No, tienila')) return;
+  const q = st.pratiche.get(p.id);
+  await st.scrivi(st.tocca({ ...q, d: { ...q.d, cestino: oggi() } }));
   inviaTraPoco();
   location.hash = 'elenco';
-  avviso('Pratica eliminata.', ['Ripristina', async () => {
-    const { eliminata: _, ...q } = st.pratiche.get(p.id) || p;
-    await st.scrivi(st.tocca({ ...q, d: prima }));
-    for (const i of legati) { const { eliminata: _, ...r } = st.pratiche.get(i.id) || i; await st.scrivi(st.tocca({ ...r, d: i.d })); }
-    inviaTraPoco();
-    disegna();
-  }]);
+  avviso('Pratica spostata nel cestino.', ['Ripristina', () => ripristina(p.id)]);
 }
 function stampa(p) {
   $('stampa').replaceChildren(h('h1', null, titolo(p)), h('p', null, [luogo(p), p.d.conclusa && 'Conclusa il ' + testo({ t: 'date' }, p.d.conclusa)].filter(Boolean).join('. ')), ...SEZIONI.map(s => ({ ...s, gruppi: s.gruppi.filter(g => g.campi.length) })).filter(s => s.gruppi.length).flatMap(s => [h('h2', null, s.titolo),
@@ -992,7 +1030,8 @@ function disegna() {
   if (r === 'nuova') { aperta = st.nuova(); sezione = 'pratica'; history.replaceState(null, '', '#pratica-' + aperta.id); disegnaScheda(); }
   else if (r.startsWith('pratica-')) {
     const id = r.slice(8), p = st.pratiche.get(id);
-    if (p && !p.eliminata) { if (aperta?.id !== id) sezione = 'pratica'; aperta = p; disegnaScheda(); }
+    if (p?.d.cestino) { history.replaceState(null, '', '#cestino'); disegnaElenco(); }
+    else if (p && !p.eliminata) { if (aperta?.id !== id) sezione = 'pratica'; aperta = p; disegnaScheda(); }
     else if (aperta?.id === id && !p) disegnaScheda();
     else { history.replaceState(null, '', '#elenco'); disegnaElenco(); }
   } else if (r === 'calendario') disegnaCalendario();
@@ -1005,6 +1044,7 @@ addEventListener('hashchange', async () => { await salvaOra(); disegna(); scroll
 
 await st.avvia();
 await st.usaConto(conto?.sub || st.OSPITE);
+if (!fg.configurato) await svuotaCestino(Date.now());
 if (cornice && !st.pratiche.size) await (await import('./esempi.js')).aggiungi(st);
 disegna();
 if (bloccato) sblocca();

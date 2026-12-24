@@ -76,7 +76,7 @@ function avvisi() {
 
 // Le stesse regole del semaforo giallo in schema.js.
 function attesaIntegrazioni_(d) {
-  return /^\d{4}-\d\d-\d\d$/.test(d.n_dal || '') && !d.conclusa && !d.n_esito && d.v_esito !== 'Idoneo' && d.v_esito !== 'Non idoneo';
+  return /^\d{4}-\d\d-\d\d$/.test(d.n_dal || '') && !d.conclusa && !d.cestino && !d.n_esito && d.v_esito !== 'Idoneo' && d.v_esito !== 'Non idoneo';
 }
 const riga_ = t => String(t).replace(/\s+/g, ' ').slice(0, 200);
 const nomePratica_ = d => riga_('pratica' + (d.numero ? ' n. ' + d.numero : ' di prevenzione incendi'));

@@ -27,6 +27,8 @@ export const ESITI = ['Idoneo', 'Integrazioni', 'Non idoneo'];
 export const PASSI = ['Documenti', 'Visita', 'Integrazioni', 'Conclusione'];
 // Termine per le integrazioni e giorno dell'avviso, contati dalla richiesta. Per l'email vedi anche google/Codice.gs.
 export const LIMITE = 45, PREAVVISO = 40;
+// Giorni nel cestino prima della cancellazione definitiva, e quando il pallino diventa rosso.
+export const CESTINO = 30, CESTINO_AVVISO = 25;
 
 export const SEZIONI = [
   { id: 'pratica', passo: 1, titolo: 'Pratica', gruppi: [
@@ -114,7 +116,8 @@ export const SEZIONI = [
 ];
 
 export const CAMPI = SEZIONI.flatMap(s => s.gruppi.flatMap(g => g.campi.map(c => ({ ...c, sez: s.titolo, gruppo: g.titolo || '' }))))
-  .concat({ k: 'conclusa', l: 'Conclusa il', t: 'date', sez: '', gruppo: '' }); // con questa data la pratica sta in archivio
+  .concat({ k: 'conclusa', l: 'Conclusa il', t: 'date', sez: '', gruppo: '' }, // con questa data la pratica sta in archivio
+    { k: 'cestino', l: 'Nel cestino dal', t: 'date', sez: '', gruppo: '' }); // e con questa nel cestino
 export const DOCUMENTI = CAMPI.filter(c => c.doc);
 const PER_CHIAVE = new Map(CAMPI.map(c => [c.k, c]));
 
