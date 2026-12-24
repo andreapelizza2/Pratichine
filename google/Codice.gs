@@ -4,28 +4,32 @@
  * @OnlyCurrentDoc
  */
 
-// Lo stesso ID client scritto in config.js
-const CLIENT_ID = '200230532958-79hn0ncbog798i0uft8iccnbjde7g6lr.apps.googleusercontent.com';
+// La stessa chiave Firebase scritta in config.js
+const FIREBASE_API_KEY = 'INCOLLA_QUI_LA_CHIAVE_FIREBASE';
+// true: chi si registra aspetta l'approvazione. false: entra subito.
+const APPROVAZIONE = true;
 
-const TECNICHE = ['ID', 'Versione', 'Ricevuta', 'Eliminata', 'Dati', 'Evento']; // colonne nascoste
+const TECNICHE = ['ID', 'Versione', 'Ricevuta', 'Eliminata', 'Dati']; // colonne nascoste
 const VISIBILI = ['Account', 'Ultima modifica'];
 
-/** Da eseguire una volta a mano: crea le schede, il calendario e chiede le autorizzazioni. */
+/** Da eseguire una volta a mano: crea le schede e chiede le autorizzazioni. */
 function prepara() {
   const f = SpreadsheetApp.getActiveSpreadsheet();
   const io = Session.getEffectiveUser().getEmail().toLowerCase();
   let u = f.getSheetByName('Utenti');
   if (!u) {
     u = f.insertSheet('Utenti');
-    u.getRange(1, 1).setValue('Email abilitate (una per riga)');
+    u.getRange(1, 1).setValue('Email');
+    u.getRange(1, 2).setValue('Stato (proprietario, abilitato, in attesa, bloccato)');
     u.setFrozenRows(1);
     u.setColumnWidth(1, 320);
   }
-  if (!abilitato_(io)) u.appendRow([io]); // anche dopo un cambio di proprietario
+  // Anche dopo un cambio di proprietario
+  const riga = utenti_().findIndex(r => r.email === io);
+  if (riga < 0) aggiungiUtente_(io, 'proprietario'); else u.getRange(riga + 2, 2).setValue('proprietario');
   foglio_('Pratiche');
   foglio_('Impegni');
-  calendario_();
-  UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=prova', { muteHttpExceptions: true });
+  cerca_('prova'); // fa chiedere a Google il permesso di contattare Firebase
 }
 
 function doGet() {
@@ -40,9 +44,12 @@ function doPost(e) {
 }
 
 function gestisci_(c) {
-  const email = email_(String(c.gettone || ''));
-  if (!email) return { errore: 'accesso' };
-  if (!abilitato_(email)) return { errore: 'permesso' };
+  const chi = chi_(String(c.gettone || ''));
+  if (!chi) return { errore: 'accesso' };
+  if (!chi.verificata) return { errore: 'verifica' };
+  const email = chi.email, stato = stato_(email);
+  if (stato === 'in attesa') return { errore: 'attesa' };
+  if (stato !== 'abilitato' && stato !== 'proprietario') return { errore: 'bloccato' };
 
   const arrivo = Array.isArray(c.pratiche) ? c.pratiche : [];
   if (arrivo.length > 50) throw new Error('Troppe pratiche in un solo invio.');
@@ -50,22 +57,22 @@ function gestisci_(c) {
     if (!p || !/^[\w-]{8,64}$/.test(p.id) || !Number.isFinite(p.agg)) throw new Error('Pratica non valida.');
   });
 
-  const mio = email === Session.getEffectiveUser().getEmail().toLowerCase(); // solo il proprietario ha il calendario
+  const mio = stato === 'proprietario'; // approva gli iscritti
+  if (mio && c.approva) approva_(String(c.approva.email).toLowerCase(), c.approva.si === true);
   const lucchetto = LockService.getScriptLock();
   lucchetto.waitLock(20000);
   try {
     const schede = [apri_('Pratiche', email), apri_('Impegni', email)];
     const ultimo = Math.max(schede[0].ultimo, schede[1].ultimo), ora = Math.max(Date.now(), ultimo + 1);
     const accettate = [], daMandare = new Set();
-    arrivo.forEach(p => scrivi_(schede[p.tipo === 'impegno' ? 1 : 0], p, email, mio, ora, accettate, daMandare));
+    arrivo.forEach(p => scrivi_(schede[p.tipo === 'impegno' ? 1 : 0], p, email, ora, accettate, daMandare));
 
     const dal = Number(c.dal) || 0, uscita = [], prese = new Set(accettate);
     schede.forEach(f => f.righe.forEach((i, id) => {
       if (daMandare.has(id) || (Number(f.tab[i][f.col('Ricevuta')]) > dal && !prese.has(id))) uscita.push(JSON.parse(f.tab[i][f.col('Dati')]));
     }));
     SpreadsheetApp.flush();
-    const cal = mio ? aggiornaCalendario_(schede[1]) : { stato: 'no', rimasti: 0 };
-    return { calendario: cal.stato, eventiRimasti: cal.rimasti, formato: 'pratichine', accettate: accettate, pratiche: uscita,
+    return { inAttesa: mio ? utenti_().filter(u => u.stato === 'in attesa').map(u => u.email) : [], formato: 'pratichine', accettate: accettate, pratiche: uscita,
       visto: Math.max(ultimo, accettate.length ? ora : 0) };
   } finally { lucchetto.releaseLock(); }
 }
@@ -82,7 +89,7 @@ function apri_(nome, email) {
   return { s, tab, testa, col, righe, ultimo };
 }
 
-function scrivi_(f, p, email, mio, ora, accettate, daMandare) {
+function scrivi_(f, p, email, ora, accettate, daMandare) {
   const { s, tab, testa, col, righe } = f, i = righe.get(p.id), prima = i !== undefined ? tab[i] : null;
   if (prima && Number(prima[col('Versione')]) > p.agg) { daMandare.add(p.id); return; }
   if (prima && Number(prima[col('Versione')]) === p.agg) { accettate.push(p.id); return; }
@@ -95,8 +102,7 @@ function scrivi_(f, p, email, mio, ora, accettate, daMandare) {
     if (s.getMaxColumns() < testa.length) s.insertColumnAfter(s.getMaxColumns());
     s.getRange(1, testa.length).setValue(testo_(t)).setFontWeight('bold');
   });
-  const evento = p.tipo === 'impegno' ? atteso_(p, prima ? prima[col('Evento')] : '', mio) : '';
-  const fisse = { ID: p.id, Dati: dati, Evento: evento, Account: email, Eliminata: p.eliminata ? 'sì' : '' };
+  const fisse = { ID: p.id, Dati: dati, Account: email, Eliminata: p.eliminata ? 'sì' : '' };
   const numeri = { Versione: p.agg, Ricevuta: ora, 'Ultima modifica': new Date(p.agg) };
   const valori = testa.map(t => t in numeri ? numeri[t] : t in fisse ? fisse[t] : mostra[t]);
   const n = prima ? i : tab.length;
@@ -106,64 +112,6 @@ function scrivi_(f, p, email, mio, ora, accettate, daMandare) {
   tab[n] = valori;
   righe.set(p.id, n);
   accettate.push(p.id);
-}
-
-// Colonna Evento: { voglio: evento richiesto, fatto: { id, impronta }, daFare }
-function atteso_(p, prima, mio) {
-  const e = prima ? JSON.parse(prima) : { fatto: null }, x = p.evento;
-  e.voglio = x && /^\d{4}-\d\d-\d\d$/.test(x.data) ? {
-    data: x.data, ora: /^\d\d:\d\d$/.test(x.ora) ? x.ora : '', titolo: String(x.titolo).slice(0, 300),
-    luogo: String(x.luogo || '').slice(0, 300), note: String(x.note || '').slice(0, 1500),
-    avvisi: (Array.isArray(x.avvisi) ? x.avvisi : []).filter(m => m >= 5 && m <= 40320).slice(0, 5) } : null;
-  e.daFare = mio && !!(e.voglio || e.fatto);
-  return JSON.stringify(e);
-}
-
-// Porta in Google Calendar gli impegni segnati "daFare", pochi per volta. Se qualcosa va storto i dati
-// sono già salvi nel foglio, e il calendario si riprova alla sincronizzazione successiva.
-function aggiornaCalendario_(f) {
-  const k = f.col('Evento'), coda = [];
-  f.righe.forEach(i => {
-    const e = f.tab[i][k] ? JSON.parse(f.tab[i][k]) : null;
-    if (e && e.daFare) coda.push([i, e]);
-  });
-  const ora = coda.splice(0, 15);
-  try {
-    const cal = ora.length ? calendario_() : null;
-    ora.forEach(([i, e]) => {
-      try {
-        const impronta = e.voglio && JSON.stringify(e.voglio);
-        if (e.fatto && e.fatto.impronta !== impronta) { togli_(cal, e.fatto.id); e.fatto = null; }
-        if (e.voglio && !e.fatto) e.fatto = { id: crea_(cal, e.voglio), impronta: impronta };
-        e.daFare = false;
-      } finally { f.s.getRange(i + 1, k + 1).setValue(testo_(JSON.stringify(e))); }
-    });
-    return { stato: 'si', rimasti: coda.length };
-  } catch (x) { return { stato: String(x && x.message || x), rimasti: 0 }; }
-}
-
-function crea_(cal, v) {
-  const inizio = Utilities.parseDate(v.data + ' ' + (v.ora || '09:00'), 'Europe/Rome', 'yyyy-MM-dd HH:mm');
-  const ev = cal.createEvent(v.titolo, inizio, new Date(inizio.getTime() + (v.ora ? 60 : 30) * 60000), { location: v.luogo, description: v.note });
-  ev.removeAllReminders();
-  v.avvisi.forEach(m => ev.addPopupReminder(m));
-  return ev.getId();
-}
-
-function togli_(cal, id) {
-  const ev = cal.getEventById(id);
-  if (!ev) return;
-  try { ev.deleteEvent(); } catch (x) { /* già cancellato a mano dal calendario */ }
-}
-
-// Un calendario separato, "Pratichine": lo script tocca solo quello.
-function calendario_() {
-  const p = PropertiesService.getScriptProperties(), id = p.getProperty('calendario');
-  const c = id && CalendarApp.getCalendarById(id);
-  if (c) return c;
-  const n = CalendarApp.createCalendar('Pratichine', { timeZone: 'Europe/Rome' });
-  p.setProperty('calendario', n.getId());
-  return n;
 }
 
 // Con l'apostrofo il foglio tiene il valore come testo: niente formule, niente zeri persi.
@@ -184,23 +132,55 @@ function foglio_(nome) {
   return s;
 }
 
-function abilitato_(email) {
-  const u = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Utenti');
-  return !!u && u.getDataRange().getValues().slice(1).some(r => String(r[0]).trim().toLowerCase() === email);
+// Scheda Utenti: email e stato. Un'email scritta a mano senza stato vale come abilitata.
+function utenti_() {
+  return SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Utenti').getDataRange().getValues().slice(1)
+    .map(r => ({ email: String(r[0]).trim().toLowerCase(), stato: String(r[1] || '').trim().toLowerCase() || 'abilitato' }));
 }
 
-// Chiede a Google se il gettone è autentico e se è stato emesso per questo sito.
-function email_(gettone) {
-  if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(gettone)) return '';
+function stato_(email) {
+  const noto = utenti_().find(u => u.email === email);
+  if (noto) return noto.stato;
+  const lucchetto = LockService.getScriptLock();
+  lucchetto.waitLock(20000);
+  try {
+    const tutti = utenti_(), ora = tutti.find(u => u.email === email);
+    if (ora) return ora.stato;
+    if (tutti.filter(u => u.stato === 'in attesa').length >= 100) throw new Error('Troppe iscrizioni in attesa. Riprova più avanti.');
+    const stato = APPROVAZIONE ? 'in attesa' : 'abilitato';
+    aggiungiUtente_(email, stato);
+    SpreadsheetApp.flush();
+    return stato;
+  } finally { lucchetto.releaseLock(); }
+}
+
+function aggiungiUtente_(email, stato) {
+  const u = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Utenti'), n = u.getLastRow() + 1;
+  if (u.getMaxRows() < n) u.insertRowAfter(u.getMaxRows());
+  u.getRange(n, 1, 1, 2).setValues([[testo_(email), stato]]);
+}
+
+function approva_(email, si) {
+  const i = utenti_().findIndex(u => u.email === email && u.stato === 'in attesa');
+  if (i >= 0) SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Utenti').getRange(i + 2, 2).setValue(si ? 'abilitato' : 'bloccato');
+}
+
+// Chiede a Firebase di chi è il gettone. Risponde solo per gli iscritti di questo progetto.
+function chi_(gettone) {
+  if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(gettone)) return null;
   const chiave = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, gettone));
   const memoria = CacheService.getScriptCache(), nota = memoria.get(chiave);
-  if (nota) return nota;
-  const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + gettone, { muteHttpExceptions: true });
-  if (r.getResponseCode() !== 200) return '';
-  const t = JSON.parse(r.getContentText());
-  const resta = Number(t.exp) - Date.now() / 1000;
-  if (t.aud !== CLIENT_ID || !/^(https:\/\/)?accounts\.google\.com$/.test(t.iss) || String(t.email_verified) !== 'true' || !(resta > 0)) return '';
-  const email = String(t.email).toLowerCase();
-  if (resta > 60) memoria.put(chiave, email, Math.min(1800, Math.floor(resta)));
-  return email;
+  if (nota) return { email: nota, verificata: true };
+  const r = cerca_(gettone);
+  if (r.getResponseCode() !== 200) return null;
+  const u = (JSON.parse(r.getContentText()).users || [])[0];
+  if (!u || !u.email || u.disabled) return null;
+  const email = String(u.email).toLowerCase(), verificata = u.emailVerified === true;
+  if (verificata) memoria.put(chiave, email, 300);
+  return { email: email, verificata: verificata };
+}
+
+function cerca_(gettone) {
+  return UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + FIREBASE_API_KEY,
+    { method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: gettone }), muteHttpExceptions: true });
 }

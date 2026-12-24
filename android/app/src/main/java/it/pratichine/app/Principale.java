@@ -124,10 +124,9 @@ public final class Principale extends Activity {
                 Avvisi.mostra(this, "prova", "Pratichine", "Le notifiche funzionano: gli avvisi degli impegni arriveranno così.", "calendario");
                 break;
             case "accedi":
-                Accesso.entra(this, m.getString("cliente"), m.optBoolean("muto"),
+                Accesso.entra(this, m.getString("cliente"),
                         g -> manda("gettone", "gettone", g), e -> manda("messaggio", "testo", e));
                 break;
-            case "esci": Accesso.esci(this); break;
             case "scarica":
                 daSalvare = Base64.decode(m.getString("dati"), Base64.DEFAULT);
                 avvia(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)

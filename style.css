@@ -127,3 +127,9 @@ form .manca{margin:12px 0 0}
   .ev{font-size:0;flex:none;width:8px;height:8px;padding:0;border-radius:50%}
   .impegni button{grid-template-columns:minmax(0,1fr)}
 }
+
+.modulo{max-width:420px}.modulo .campo{margin-bottom:14px}.modulo .google{min-height:44px}.modulo form+p{margin:18px 0 8px}
+.spunta{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}.spunta input{width:20px;min-height:20px;height:20px;accent-color:var(--rosso)}
+.testo{border:0;background:none;padding:10px 0;color:var(--link);text-decoration:underline}
+#impronta{margin-top:22px}.iscritti{margin-top:24px}.iscritti .campo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;overflow-wrap:anywhere}
+.bloccato nav{display:none}.chiuso h1{margin:18px 0 8px}.chiuso .modulo{margin-top:28px}
