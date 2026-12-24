@@ -13,12 +13,15 @@ const VISIBILI = ['Account', 'Ultima modifica'];
 /** Da eseguire una volta a mano: crea le schede, il calendario e chiede le autorizzazioni. */
 function prepara() {
   const f = SpreadsheetApp.getActiveSpreadsheet();
-  if (!f.getSheetByName('Utenti')) {
-    const u = f.insertSheet('Utenti');
-    u.getRange(1, 1, 2, 1).setValues([['Email abilitate (una per riga)'], [Session.getEffectiveUser().getEmail()]]);
+  const io = Session.getEffectiveUser().getEmail().toLowerCase();
+  let u = f.getSheetByName('Utenti');
+  if (!u) {
+    u = f.insertSheet('Utenti');
+    u.getRange(1, 1).setValue('Email abilitate (una per riga)');
     u.setFrozenRows(1);
     u.setColumnWidth(1, 320);
   }
+  if (!abilitato_(io)) u.appendRow([io]); // anche dopo un cambio di proprietario
   foglio_('Pratiche');
   foglio_('Impegni');
   calendario_();
