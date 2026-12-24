@@ -1,4 +1,4 @@
-<resources xmlns:tools="http://schemas.android.com/tools">
+<resources>
     <color name="rosso">#b8161c</color>
     <color name="fondo">#ffffff</color>
     <bool name="chiaro">true</bool>
@@ -9,6 +9,6 @@
         <item name="android:statusBarColor">@color/rosso</item>
         <item name="android:navigationBarColor">@color/fondo</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/chiaro</item>
+        <item name="android:windowLightNavigationBar">@bool/chiaro</item>
     </style>
 </resources>

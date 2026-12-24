@@ -5,7 +5,7 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = 'it.pratichine.app'
-        minSdk = 26
+        minSdk = 28
         targetSdk = 36
         versionCode = 1        // aumenta a ogni APK consegnato
         versionName = '1.0'
