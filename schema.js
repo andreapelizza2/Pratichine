@@ -70,6 +70,8 @@ export const SEZIONI = [
     { campi: [{ k: 'i_altri', l: 'Altri utilizzatori (specificare)', t: 'area', w: 4 }] } ] },
 
   { id: 'sopralluogo', titolo: 'Sopralluogo', gruppi: [
+    { titolo: 'Posizione del bombolone', convalida: true, campi: [ // si riempiono con il GPS, da app.js
+      tx('s_pos', 'Posizione rilevata sul posto'), tx('s_pos_quando', 'Convalidata il'), { k: 's_pos_prec', l: 'Precisione (m)', t: 'num' } ] },
     { titolo: 'Copritorrino', campi: [
       { k: 's_copritorrino', l: 'Materiale', t: 'uno', o: ['Metallo', 'Plastica', 'Cemento'], w: 4 } ] },
     { titolo: 'Attorno al deposito', righe: true, campi: [
@@ -82,9 +84,11 @@ export const SEZIONI = [
       { k: 's_note', l: 'Note al sopralluogo', t: 'area', w: 4 } ] } ] },
 
   { id: 'impegni', titolo: 'Impegni', gruppi: [] }, // disegnata da app.js: gli impegni sono voci a parte
+  { id: 'riepilogo', titolo: 'Riepilogo', gruppi: [] }, // idem: cosa manca, PDF e chiusura
 ];
 
-export const CAMPI = SEZIONI.flatMap(s => s.gruppi.flatMap(g => g.campi.map(c => ({ ...c, sez: s.titolo, gruppo: g.titolo || '' }))));
+export const CAMPI = SEZIONI.flatMap(s => s.gruppi.flatMap(g => g.campi.map(c => ({ ...c, sez: s.titolo, gruppo: g.titolo || '' }))))
+  .concat({ k: 'conclusa', l: 'Conclusa il', t: 'date', sez: '', gruppo: '' }); // con questa data la pratica sta in archivio
 export const DOCUMENTI = CAMPI.filter(c => c.doc);
 const PER_CHIAVE = new Map(CAMPI.map(c => [c.k, c]));
 

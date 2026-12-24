@@ -15,8 +15,8 @@ if (app) {
 }
 
 // Consegna un file all'app, che chiede dove salvarlo.
-export function scarica(nome, mime, testo) {
+export function scarica(nome, mime, contenuto) {
   let s = '';
-  for (const b of new TextEncoder().encode(testo)) s += String.fromCharCode(b);
+  for (const b of typeof contenuto === 'string' ? new TextEncoder().encode(contenuto) : contenuto) s += String.fromCharCode(b);
   manda('scarica', { nome, mime, dati: btoa(s) });
 }

@@ -1,8 +1,8 @@
 // Rete prima, copia locale se manca la connessione. Non tocca mai le richieste a Google.
-const CACHE = 'pratichine-12';
-const FILES = ['./', 'style.css', 'config.js', 'schema.js', 'store.js', 'ponte.js', 'foglio.js', 'accesso.js', 'blocco.js', 'turni.js', 'comuni.js', 'mappa.js', 'leaflet/leaflet.js', 'leaflet/leaflet.css', 'app.js', 'manifest.webmanifest',
+const CACHE = 'pratichine-13';
+const FILES = ['./', 'style.css', 'tema.js', 'config.js', 'schema.js', 'store.js', 'ponte.js', 'foglio.js', 'accesso.js', 'blocco.js', 'turni.js', 'comuni.js', 'mappa.js', 'riepilogo.js', 'jspdf/jspdf.umd.min.js', 'leaflet/leaflet.js', 'leaflet/leaflet.css', 'app.js', 'manifest.webmanifest',
   'icons/logo.svg', 'icons/icon-192.png', 'icons/icon-512.png',
-  'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-500-normal.woff2',
+  'fonts/Barlow-Regular.ttf', 'fonts/Barlow-SemiBold.ttf', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-500-normal.woff2',
   'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

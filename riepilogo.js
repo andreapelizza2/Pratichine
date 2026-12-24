@@ -1,0 +1,64 @@
+// Riepilogo in PDF, creato sul dispositivo: nessun dato esce da qui.
+let pronto = null;
+async function prepara() {
+  await import('./jspdf/jspdf.umd.min.js');
+  const leggi = async f => {
+    const r = await fetch(f);
+    if (!r.ok) throw new Error(f);
+    let s = '';
+    for (const b of new Uint8Array(await r.arrayBuffer())) s += String.fromCharCode(b);
+    return btoa(s);
+  };
+  return Promise.all([leggi('fonts/Barlow-Regular.ttf'), leggi('fonts/Barlow-SemiBold.ttf')]);
+}
+
+// parti: [{ titolo, gruppi: [{ titolo, righe: [[voce, valore]] }] }]. Restituisce i byte del file.
+export async function pdf({ titolo, sotto, stato, parti, data }) {
+  const [normale, forte] = await (pronto ??= prepara().catch(e => { pronto = null; throw e; }));
+  const doc = new self.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  for (const [file, dati, stile] of [['n.ttf', normale, 'normal'], ['f.ttf', forte, 'bold']]) { doc.addFileToVFS(file, dati); doc.addFont(file, 'Barlow', stile); }
+  doc.setProperties({ title: titolo, creator: 'Pratichine' });
+  const SX = 16, DX = 194, FONDO = 280, META = 84;
+  let y = 0;
+  const carattere = (dim, stile = 'normal', colore = '#231716') => { doc.setFont('Barlow', stile).setFontSize(dim).setTextColor(colore); return dim * 0.45; };
+  const spazio = mm => { if (y + mm > FONDO) { doc.addPage(); y = 18; } };
+  const scrivi = (t, x, largo, passo) => {
+    for (const r of doc.splitTextToSize(String(t), largo)) { spazio(passo); doc.text(r, x, y + passo * 0.75); y += passo; }
+  };
+
+  doc.setFillColor('#b8161c').rect(0, 0, 210, 14, 'F');
+  carattere(13, 'bold', '#ffffff'); doc.text('Pratichine', SX, 9.2);
+  carattere(10, 'normal', '#ffffff'); doc.text('Riepilogo della pratica di prevenzione incendi', DX, 9.2, { align: 'right' });
+  y = 21;
+  scrivi(titolo, SX, DX - SX, carattere(19, 'bold') * 0.95);
+  if (sotto) scrivi(sotto, SX, DX - SX, carattere(12));
+  scrivi(stato, SX, DX - SX, carattere(11, 'normal', '#6a5553'));
+
+  for (const p of parti) {
+    y += 5; spazio(22);
+    scrivi(p.titolo, SX, DX - SX, carattere(14, 'bold', '#a51218'));
+    doc.setDrawColor('#b8161c').setLineWidth(0.4).line(SX, y + 0.6, DX, y + 0.6); y += 2.4;
+    for (const g of p.gruppi) {
+      if (g.titolo) { y += 1.5; spazio(14); scrivi(g.titolo, SX, DX - SX, carattere(11, 'bold')); y += 0.6; }
+      for (const [voce, valore] of g.righe) {
+        const passo = carattere(10), solo = !valore, a = doc.splitTextToSize(voce, solo ? DX - SX : META - SX - 4);
+        doc.setFont('Barlow', 'bold');
+        const b = solo ? [] : doc.splitTextToSize(String(valore), DX - META), n = Math.max(a.length, b.length);
+        if (n * passo + 2 < 80) spazio(n * passo + 2); // le note lunghe si dividono tra le pagine
+        for (let i = 0; i < n; i++) {
+          spazio(passo);
+          if (a[i]) { carattere(10, 'normal', solo ? '#231716' : '#6a5553'); doc.text(a[i], SX, y + passo * 0.75); }
+          if (b[i]) { carattere(10, 'bold'); doc.text(b[i], META, y + passo * 0.75); }
+          y += passo;
+        }
+        doc.setDrawColor('#d9cbc9').setLineWidth(0.15).line(SX, y + 0.7, DX, y + 0.7); y += 1.7;
+      }
+    }
+  }
+  const pagine = doc.getNumberOfPages();
+  for (let i = 1; i <= pagine; i++) {
+    doc.setPage(i); carattere(9, 'normal', '#6a5553');
+    doc.text(`Creato il ${data}`, SX, 289); doc.text(`Pagina ${i} di ${pagine}`, DX, 289, { align: 'right' });
+  }
+  return new Uint8Array(doc.output('arraybuffer'));
+}

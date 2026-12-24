@@ -217,10 +217,12 @@ function documenti(p) {
 
 /* ---------- elenco ---------- */
 const filtro = { q: '', tipo: '', ordine: 'recenti' };
+const inCorsoOra = () => st.vive().filter(p => !p.d.conclusa), concluse = () => st.vive().filter(p => p.d.conclusa);
+const archivio = () => rotta() === 'archivio';
 const norm = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 function filtrate() {
   const parole = norm(filtro.q).split(/\s+/).filter(Boolean);
-  return st.vive()
+  return (archivio() ? concluse() : inCorsoOra())
     .filter(p => !filtro.tipo || p.d.tipo?.includes(filtro.tipo))
     .filter(p => { const t = norm(CAMPI.map(c => c.t === 'sn' ? '' : testo(c, p.d[c.k])).join(' ')); return parole.every(w => t.includes(w)); })
     .sort((a, b) => filtro.ordine === 'mancanti' ? mancanti(b).length - mancanti(a).length || b.agg - a.agg : b.agg - a.agg);
@@ -230,14 +232,14 @@ function prossima(p) {
   return i && [h('br'), `${i.d.cosa}: ${testo({ t: 'date' }, i.d.data)}${i.d.ora ? ', ' + i.d.ora : ''}`];
 }
 function righe() {
-  const l = filtrate();
+  const l = filtrate(), vuoto = !(archivio() ? concluse() : inCorsoOra()).length;
   $('risultati').replaceChildren(l.length ? h('ul', { class: 'elenco' }, l.map(p => h('li', null,
     h('a', { href: '#pratica-' + p.id },
       h('span', null, h('b', null, p.d.numero ? 'Pratica ' + p.d.numero : 'Pratica senza numero'), h('span', { class: 'muto' }, p.d.tipo?.join(', ') || 'Tipo da indicare')),
       h('span', null, nome(p) || 'Proprietario da indicare', h('br'), h('span', { class: 'muto' }, luogo(p) || 'Indirizzo da indicare')),
-      h('span', null, documenti(p), ...(prossima(p) || []))))))
-    : h('div', { class: 'vuoto' }, h('h3', null, st.vive().length ? 'Nessuna pratica trovata' : 'Ancora nessuna pratica'),
-      h('p', null, st.vive().length ? 'Prova con meno parole o togli il filtro sul tipo.' : 'Premi “Nuova pratica” e compila la scheda come faresti sul foglio: si salva da sola.')));
+      h('span', null, p.d.conclusa && [h('span', null, 'Conclusa il ' + testo({ t: 'date' }, p.d.conclusa)), h('br')], documenti(p), ...(prossima(p) || []))))))
+    : h('div', { class: 'vuoto' }, h('h3', null, !vuoto ? 'Nessuna pratica trovata' : archivio() ? 'L’archivio è vuoto' : concluse().length ? 'Nessuna pratica in corso' : 'Ancora nessuna pratica'),
+      h('p', null, !vuoto ? 'Prova con meno parole o togli il filtro sul tipo.' : archivio() ? 'Quando segni una pratica come conclusa la trovi qui. Il comando è nel passaggio “Riepilogo” della pratica.' : 'Premi “Nuova pratica” e compila la scheda come faresti sul foglio: si salva da sola.')));
 }
 function tendina(id, eti, chiave, voci) {
   return h('label', { for: id }, eti, h('select', { id, onchange: e => { filtro[chiave] = e.target.value; righe(); } },
@@ -255,13 +257,13 @@ function bombolone() {
   return d.firstChild;
 }
 function disegnaElenco() {
-  const n = st.vive().length;
+  const n = inCorsoOra().length, a = concluse().length;
   vista.replaceChildren(
     h('section', { class: 'fascia' }, h('div', null, h('h1', null, 'Le tue pratiche'),
-      h('p', null, n ? conta(n) + ' in archivio. ' : 'La check list del sopralluogo, sul telefono e sul computer. ', h('span', { class: 'stato' }, statoTesto()), '.'),
+      h('p', null, n || a ? `${conta(n)} in corso, ${a} in archivio. ` : 'La check list del sopralluogo, sul telefono e sul computer. ', h('span', { class: 'stato' }, statoTesto()), '.'),
       h('a', { class: 'bott primo', href: '#nuova' }, 'Nuova pratica')), bombolone()),
     cornice && h('p', { class: 'nota' }, 'Anteprima con due pratiche di esempio inventate. Accesso Google, stampa, file e installazione funzionano solo sul sito pubblicato.') || '',
-    h('section', { class: 'corpo' }, h('div', { class: 'filtri' },
+    h('section', { class: 'corpo' }, linguette(archivio() ? 'archivio' : 'elenco', [['elenco', 'In corso'], ['archivio', 'Archivio']], 'Pratiche'), h('div', { class: 'filtri' },
       h('label', { for: 'cerca' }, 'Cerca', h('input', { id: 'cerca', type: 'search', value: filtro.q, placeholder: 'Numero, nome, comune, matricola', oninput: e => { filtro.q = e.target.value; righe(); } })),
       tendina('f-tipo', 'Tipo', 'tipo', [['', 'Tutti'], ...CAMPI.find(c => c.k === 'tipo').o.map(o => [o, o])]),
       tendina('f-ordine', 'Ordina per', 'ordine', [['recenti', 'Ultima modifica'], ['mancanti', 'Cose da chiedere']])),
@@ -362,8 +364,8 @@ function notifiche() {
     : h('span', { class: 'manca' }, 'Le notifiche sono spente: l’app non può avvisarti. ', bott('Attiva le notifiche', () => ponte.manda('permesso')));
 }
 // Le due parti dell'area personale.
-const parti = r => h('div', { class: 'schede parti' }, [['calendario', 'Calendario'], ['area', 'Account e dati']]
-  .map(([v, t]) => h('a', { href: '#' + v, 'aria-current': v === r && 'page' }, t)));
+const linguette = (r, voci, nome) => h('div', { class: 'schede parti', role: 'group', 'aria-label': nome }, voci.map(([v, t]) => h('a', { href: '#' + v, 'aria-current': v === r && 'page' }, t)));
+const parti = r => linguette(r, [['calendario', 'Calendario'], ['area', 'Account e dati']], 'Area personale');
 
 const NOMI = { giorno: ['Diurno', 'In servizio di giorno, 8:00-20:00'], notte: ['Notturno', 'In servizio di notte, 20:00-8:00'] };
 const turnoDi = d => { const p = st.profilo(); return servizio(d, p.turno, p.salto); };
@@ -501,6 +503,60 @@ async function scegliPunto(el) {
   modifica('coordinate', el.value);
   avviso('Punto inserito.');
 }
+// Tiene la lettura migliore: la prima del telefono è spesso imprecisa.
+function gps() {
+  return new Promise((ok, ko) => {
+    if (!navigator.geolocation) return ko(new Error('Questo dispositivo non fornisce la posizione.'));
+    let meglio = null, fatto = false;
+    const chiudi = () => {
+      if (fatto) return;
+      fatto = true; clearTimeout(fine); navigator.geolocation.clearWatch(id);
+      meglio ? ok(meglio) : ko(new Error('Posizione non disponibile. Controlla il permesso e che il GPS sia acceso.'));
+    };
+    const fine = setTimeout(chiudi, 20000);
+    const id = navigator.geolocation.watchPosition(({ coords: c }) => {
+      if (!meglio || c.accuracy < meglio.accuracy) meglio = c;
+      if (c.accuracy <= 15) setTimeout(chiudi);
+    }, e => { if (e.code === 1 || !meglio) setTimeout(chiudi); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  });
+}
+function metri([a, b], [c, d]) {
+  const r = Math.PI / 180, s = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(s));
+}
+const distanza = m => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + ' km';
+// Confronta la posizione rilevata sul posto con il punto della pratica. Oltre la precisione del GPS si lasciano 30 m.
+function confronto(d) {
+  const qui = leggiPunto(d.s_pos), punto = leggiPunto(d.coordinate);
+  if (!qui || !punto) return null;
+  const m = metri(qui, punto);
+  return { m, vicino: m <= 30 + (Number(d.s_pos_prec) || 0) };
+}
+function convalida() {
+  const d = aperta.d, box = h('div', { class: 'convalida' }), c = confronto(d);
+  const rifai = () => { if (box.isConnected) box.replaceWith(convalida()); };
+  const leggi = bott(d.s_pos ? 'Convalida di nuovo' : 'Convalida la posizione', async () => {
+    const p = aperta;
+    leggi.disabled = true; leggi.textContent = 'Cerco la posizione…';
+    try {
+      const g = await gps();
+      if (aperta !== p || !box.isConnected) return;
+      if (g.accuracy > 100) throw new Error(`Posizione troppo imprecisa, circa ${distanza(g.accuracy)}. Riprova all’aperto dal telefono, con la posizione precisa attiva.`);
+      const punto = g.latitude.toFixed(5) + ', ' + g.longitude.toFixed(5), ora = new Date();
+      modifica('s_pos', punto); modifica('s_pos_prec', String(Math.round(g.accuracy)));
+      modifica('s_pos_quando', `${testo({ t: 'date' }, oggi())}, ore ${String(ora.getHours()).padStart(2, '0')}:${String(ora.getMinutes()).padStart(2, '0')}`);
+      if (!leggiPunto(p.d.coordinate)) modifica('coordinate', punto);
+      avviso('Posizione del bombolone convalidata.');
+    } catch (e) { avviso(e.message); }
+    rifai();
+  }, d.s_pos ? null : 'primo');
+  box.append(...(d.s_pos ? [h('p', null, h('span', { class: 'a-posto' }, 'Convalidata il ' + d.s_pos_quando), h('br'), `${d.s_pos}, precisione circa ${d.s_pos_prec} m`),
+    c && h('p', { class: c.vicino ? null : 'manca' }, c.vicino ? `Corrisponde al punto della pratica (distanza ${distanza(c.m)}).` : `Il punto della pratica è a ${distanza(c.m)} da qui: controlla quale dei due è giusto.`)].filter(Boolean)
+    : [h('p', null, 'Quando sei accanto al bombolone, conferma la posizione con il GPS del telefono. Si salvano anche data e ora.')]),
+    h('div', { class: 'azioni' }, !cornice && leggi, c && !c.vicino && bott('Usa questa posizione nella pratica', () => { modifica('coordinate', d.s_pos); avviso('Punto della pratica aggiornato.'); rifai(); }),
+      d.s_pos && bott('Togli la convalida', () => { for (const k of ['s_pos', 's_pos_quando', 's_pos_prec']) modifica(k, ''); rifai(); }, 'via')));
+  return box;
+}
 function posizione(el) {
   if (!navigator.geolocation) return avviso('Questo dispositivo non fornisce la posizione.');
   avviso('Cerco la posizione…');
@@ -542,17 +598,75 @@ function apriSezione(id) {
     if (b.dataset.s === id) $('schede').scrollTo({ left: b.offsetLeft - 60 });
   }
   const vai = (t, d) => SEZIONI[i + d] && bott(t + SEZIONI[i + d].titolo, () => { apriSezione(SEZIONI[i + d].id); scrollTo(0, 0); }, d > 0 ? 'primo' : null);
-  $('sezione').replaceChildren(h('div', { class: 'sezione' }, h('h2', null, s.titolo), id === 'impegni' && h('div', { id: 'impegni' }), id === 'documenti' && h('div', { id: 'chiedere', class: 'evid' }), s.gruppi.map(g => h('fieldset', { class: g.evid && 'evid' },
-    g.titolo && h('legend', null, g.titolo), h('div', { class: g.righe ? 'righe' : 'griglia' + (id === 'soggetti' ? ' sog' : '') }, g.campi.map(campo))))),
-    h('div', { class: 'passi' }, vai('Indietro: ', -1) || h('a', { class: 'bott', href: '#elenco' }, 'Torna alle pratiche'), vai('Avanti: ', 1) || h('a', { class: 'bott primo', href: '#elenco' }, 'Finito')));
+  $('sezione').replaceChildren(h('div', { class: 'sezione' }, h('h2', null, s.titolo), id === 'impegni' && h('div', { id: 'impegni' }), id === 'documenti' && h('div', { id: 'chiedere', class: 'evid' }), id === 'riepilogo' && riepilogo(), s.gruppi.map(g => h('fieldset', { class: g.evid && 'evid' },
+    g.titolo && h('legend', null, g.titolo), g.convalida ? convalida() : h('div', { class: g.righe ? 'righe' : 'griglia' + (id === 'soggetti' ? ' sog' : '') }, g.campi.map(campo))))),
+    h('div', { class: 'passi' }, vai('Indietro: ', -1) || h('a', { class: 'bott', href: aperta.d.conclusa ? '#archivio' : '#elenco' }, 'Torna alle pratiche'), vai('Avanti: ', 1) || h('a', { class: 'bott', href: aperta.d.conclusa ? '#archivio' : '#elenco' }, 'Torna alle pratiche')));
   suggerimento(); riassunto();
   if (id === 'impegni') impegniPratica();
+  if (aperta.d.conclusa) blinda();
+}
+// In archivio la pratica si legge soltanto: per modificarla va riaperta.
+function blinda() {
+  for (const e of $('sezione').querySelectorAll('input,textarea,.scelte button')) e.disabled = true;
+  for (const e of $('sezione').querySelectorAll('.convalida .azioni')) e.remove();
+  for (const e of $('sezione').querySelectorAll('.conbott button')) if (!['Chiama', 'Apri in Google Maps'].includes(e.textContent)) e.remove();
+}
+const impegniAperti = p => st.impegni().filter(i => i.d.pratica === p.id && !i.d.fatto);
+// Cosa resta in sospeso, per il passaggio finale e per il PDF.
+function sospesi(p) {
+  const n = impegniAperti(p).length, c = confronto(p.d);
+  return [...mancanti(p).map(t => 'Da chiedere: ' + t), ...aperti(p).map(c => 'Da controllare: ' + c.l),
+    !p.d.s_pos && 'Posizione del bombolone da convalidare sul posto', c && !c.vicino && `Posizione rilevata sul posto a ${distanza(c.m)} dal punto della pratica`,
+    n > 0 && (n === 1 ? '1 impegno ancora da chiudere' : n + ' impegni ancora da chiudere')].filter(Boolean);
+}
+function riepilogo() {
+  const l = sospesi(aperta), fatta = aperta.d.conclusa;
+  return h('div', null, h('p', null, l.length ? 'Prima di chiudere, guarda cosa resta in sospeso:' : 'Non risulta niente in sospeso.'),
+    l.length > 0 && h('ul', { class: 'daFare' }, l.map(t => h('li', null, t))),
+    h('div', { class: 'azioni' }, !cornice && bott('Crea il PDF riepilogativo', creaPdf, fatta ? 'primo' : null), !fatta && bott('Segna come conclusa', concludi, 'primo')),
+    !fatta && h('p', { class: 'muto' }, 'La pratica conclusa passa in archivio. Puoi riaprirla quando vuoi.'));
+}
+async function creaPdf(e) {
+  const b = e.currentTarget, p = aperta, d = p.d, nota = b.textContent;
+  b.disabled = true; b.textContent = 'Preparo il PDF…';
+  try {
+    const { pdf } = await import('./riepilogo.js'), l = sospesi(p), c = confronto(d);
+    const parti = SEZIONI.map(s => ({ titolo: s.titolo, gruppi: s.gruppi.map(g => ({ titolo: g.titolo, righe: [
+      ...g.campi.filter(c => d[c.k] != null && d[c.k] !== '' && !c.di).map(c => [c.l, testo(c, d[c.k]) + (c.doc && d[c.k + '_data'] ? ', del ' + testo({ t: 'date' }, d[c.k + '_data']) : '')]),
+      ...g.campi.filter(x => x.di && d[x.k] && !d[x.di]).map(x => [x.eti, testo(x, d[x.k])]),
+      ...(g.convalida && c ? [['Distanza dal punto della pratica', distanza(c.m)]] : [])] })).filter(g => g.righe.length) })).filter(s => s.gruppi.length);
+    const imp = st.impegni().filter(i => i.d.pratica === p.id);
+    if (imp.length) parti.push({ titolo: 'Impegni', gruppi: [{ righe: imp.map(({ d: i }) => [testo({ t: 'date' }, i.data) + (i.ora ? ', ' + i.ora : ''), i.cosa + (i.fatto ? ' (fatto)' : '') + (i.note ? '. ' + i.note : '')]) }] });
+    if (l.length) parti.push({ titolo: 'In sospeso', gruppi: [{ righe: l.map(t => [t]) }] });
+    const byte = await pdf({ titolo: titolo(p), sotto: luogo(p), stato: d.conclusa ? 'Conclusa il ' + testo({ t: 'date' }, d.conclusa) : 'Pratica in corso', parti, data: testo({ t: 'date' }, oggi()) });
+    const file = ['Riepilogo pratica', d.numero, nome(p)].filter(Boolean).join(' ').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\w.-]+/g, ' ').trim();
+    scarica(file + '.pdf', 'application/pdf', byte);
+  } catch (x) { console.warn(x); avviso('Il PDF non è stato creato. Controlla la connessione e riprova.'); }
+  b.disabled = false; b.textContent = nota;
+}
+async function cambiaConclusa(p, data) {
+  const d = { ...p.d };
+  if (data) d.conclusa = data; else delete d.conclusa;
+  await st.scrivi(st.tocca({ ...p, d }));
+  inviaTraPoco();
+}
+async function concludi() {
+  await salvaOra();
+  const p = aperta, l = sospesi(p);
+  if (l.length && !await chiedi('Concludere lo stesso?', l.length === 1 ? 'Resta una cosa in sospeso. ' + l[0] + '.' : `Restano ${l.length} cose in sospeso. Le ritrovi nel riepilogo anche dopo.`, [['Segna come conclusa', 'si', 'primo']])) return;
+  await cambiaConclusa(st.pratiche.get(p.id) || p, oggi());
+  location.hash = 'archivio';
+  avviso('Pratica conclusa e spostata in archivio.', ['Annulla', () => riapri(p.id)]);
+}
+async function riapri(id) {
+  await cambiaConclusa(st.pratiche.get(id));
+  disegna(); avviso('Pratica riaperta: è di nuovo tra quelle in corso.');
 }
 function disegnaScheda() {
   base = firma(aperta);
   vista.replaceChildren(h('div', { class: 'scheda-testa' }, h('h1', { id: 'titolo' }), h('p', { id: 'riassunto', class: 'riassunto' }),
     h('div', { class: 'schede', id: 'schede' }, SEZIONI.map(s => h('a', { href: '#', 'data-s': s.id, onclick: e => { e.preventDefault(); apriSezione(s.id); scrollTo(0, 0); } }, s.titolo)))),
-    h('div', { class: 'corpo' }, h('div', { id: 'sezione' }), h('div', { class: 'azioni' },
+    h('div', { class: 'corpo' + (aperta.d.conclusa ? ' archiviata' : '') }, aperta.d.conclusa && h('div', { class: 'conclusa' }, h('p', null, h('b', null, 'Conclusa il ' + testo({ t: 'date' }, aperta.d.conclusa)), '. È in archivio e si può solo leggere.'), bott('Riapri la pratica', () => riapri(aperta.id))), h('div', { id: 'sezione' }), h('div', { class: 'azioni' },
       !cornice && bott('Stampa la scheda', () => { stampa(aperta); ponte.app ? ponte.manda('stampa', { nome: titolo(aperta) }) : print(); }), bott('Elimina pratica', elimina, 'via'))));
   apriSezione(sezione);
 }
@@ -573,7 +687,7 @@ async function elimina() {
   }]);
 }
 function stampa(p) {
-  $('stampa').replaceChildren(h('h1', null, titolo(p)), h('p', null, luogo(p)), ...SEZIONI.filter(s => s.gruppi.length).flatMap(s => [h('h2', null, s.titolo),
+  $('stampa').replaceChildren(h('h1', null, titolo(p)), h('p', null, [luogo(p), p.d.conclusa && 'Conclusa il ' + testo({ t: 'date' }, p.d.conclusa)].filter(Boolean).join('. ')), ...SEZIONI.filter(s => s.gruppi.length).flatMap(s => [h('h2', null, s.titolo),
     ...s.gruppi.flatMap(g => [g.titolo && h('h3', null, g.titolo), h('dl', null, g.campi.map(c => h('div', null, h('dt', null, c.eti || c.l), h('dd', null, testo(c, p.d[c.k]) || '–'))))])].filter(Boolean)));
 }
 
@@ -619,6 +733,16 @@ function sceltaServizio() {
     scelta('t-turno', 'Turno', p.turno, [['', 'Da scegliere'], ...['A', 'B', 'C', 'D'].map(x => [x, 'Turno ' + x]), ['G', 'Giornaliero, lun-ven']], cambiaTurno),
     scelta('t-salto', 'Salto', p.salto, [['', p.turno === 'G' ? 'Non previsto' : 'Da scegliere'], ...[1, 2, 3, 4, 5, 6, 7, 8].map(x => [String(x), conSalto ? p.turno + x : String(x)])], v => salva({ salto: v }), !conSalto)));
 }
+// Il tema vale per questo dispositivo: si può volere scuro sul telefono e chiaro sul computer.
+function sceltaTema() {
+  const qui = document.documentElement.dataset.theme || '';
+  const box = h('div', { class: 'scelte', role: 'group', 'aria-labelledby': 'tema' }, [['light', 'Chiaro'], ['dark', 'Scuro'], ['', 'Come il dispositivo']].map(([v, t]) =>
+    h('button', { type: 'button', 'data-v': v, 'aria-pressed': String(v === qui), onclick: () => {
+      self.pratichineTema(v);
+      for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.v === v));
+    } }, t)));
+  return h('div', null, h('h2', { id: 'tema' }, 'Tema'), box);
+}
 // Con l'accesso configurato, senza account si vede solo questa pagina. L'indirizzo aperto resta e si riprende dopo l'accesso.
 const serveAccesso = () => fg.configurato && !conto && !cornice;
 function disegnaAccesso() {
@@ -634,6 +758,7 @@ function disegnaArea() {
     h('div', null, h('h2', null, 'Account'), accesso, fg.inAttesa.length > 0 && iscritti()),
     ponte.app && bloccoApp() || '',
     sceltaServizio(),
+    sceltaTema(),
     h('div', null, h('h2', null, 'Installa l’app'), installata ? h('p', null, 'L’app è già installata su questo dispositivo.')
       : invito ? [h('p', null, 'Aggiungi Pratichine alle app del dispositivo. Funziona anche senza connessione.'), bott('Installa', async () => { const i = invito; invito = null; await i.prompt(); disegna(); }, 'primo')]
       : h('p', null, 'In Chrome apri il menu e scegli “Installa app” o “Aggiungi a schermata Home”. Su iPhone, in Safari, usa Condividi e poi “Aggiungi alla schermata Home”.')),

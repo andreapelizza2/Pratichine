@@ -75,6 +75,8 @@ La cartella `android/` contiene un'app che apre questo sito e mostra gli avvisi 
 | `turni.js` | Turni e salti dei Vigili del Fuoco |
 | `comuni.js` | I 7.894 comuni italiani (fonte ISTAT) e le province di ogni Comando |
 | `mappa.js`, `leaflet/` | Scelta del punto sulla mappa, con [Leaflet](https://leafletjs.com) 1.9.4 (licenza BSD). Le immagini arrivano da OpenStreetMap ed Esri, che vedono la zona guardata ma non la pratica |
+| `riepilogo.js`, `jspdf/` | Riepilogo in PDF della pratica, creato sul dispositivo con [jsPDF](https://github.com/parallax/jsPDF) 4.2.1 (licenza MIT) |
+| `tema.js` | Tema chiaro, scuro o come il dispositivo |
 | `accesso.js`, `blocco.js` | Accesso con Firebase e blocco con impronta |
 | `foglio.js`, `google/Codice.gs` | Sincronizzazione con il foglio |
 | `ponte.js`, `android/` | App Android |

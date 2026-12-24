@@ -96,7 +96,7 @@ dialog::backdrop{background:#1a0f0ea6}dialog h2{font-size:25px;margin-bottom:10p
   .area{grid-template-columns:minmax(0,1fr)}
 }
 @media print{
-  :root{color-scheme:light}
+  :root:root:root{color-scheme:light}
   body>*:not(#stampa){display:none!important}
   #stampa{display:block;font-size:10pt;line-height:1.3}
   #stampa h1{font-size:20pt}#stampa h2{font-size:14pt;margin:10pt 0 3pt;border-bottom:1pt solid #000;break-after:avoid}
@@ -148,3 +148,9 @@ form .manca{margin:12px 0 0}
 dialog.conmappa{width:min(860px,calc(100vw - 16px));max-width:none;padding:16px;max-height:calc(100dvh - 16px)}dialog.conmappa p{margin-bottom:10px}
 .mappa{height:min(560px,calc(100dvh - 290px));min-height:220px;border-radius:6px;z-index:0}
 .segno::before{content:"";position:absolute;inset:0;background:var(--rosso);border:3px solid #fff;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 1px 6px #0009}
+.area .scelte{margin-top:4px}
+.conclusa{background:var(--tenue);border-left:4px solid var(--rosso);padding:14px 16px;margin-bottom:22px;display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between}.conclusa p{margin:0}
+:disabled{cursor:default}.archiviata input:disabled,.archiviata textarea:disabled,.archiviata .scelte button:disabled{opacity:1;-webkit-text-fill-color:currentColor}
+.archiviata .scelte button:disabled:hover{border-color:var(--riga)}
+.convalida p{margin-bottom:10px}.a-posto{font-weight:600}
+.daFare{margin:0 0 18px;padding-left:20px}
