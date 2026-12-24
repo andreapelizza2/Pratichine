@@ -1,4 +1,6 @@
-import { SEZIONI, CAMPI, DOCUMENTI, testo, intestazione, richieste, avviso as quando, nome as nomeDi, luogo as luogoDi, SUGGERITI, MAX_AVVISO, COMANDI, QUALIFICHE } from './schema.js';
+import { SEZIONI, CAMPI, DOCUMENTI, testo, intestazione, richieste, avviso as quando, nome as nomeDi, luogo as luogoDi, SUGGERITI, MAX_AVVISO, COMANDI, QUALIFICHE,
+  PASSI, LIMITE, PREAVVISO, semaforo, scadenza, esitoNota } from './schema.js';
+import { AVVISI_EMAIL } from './config.js';
 import * as st from './store.js';
 import * as fg from './foglio.js';
 import * as ac from './accesso.js';
@@ -31,11 +33,11 @@ function avviso(msg, azione) {
     azione && bott(azione[0], () => { $('avviso').replaceChildren(); azione[1](); })));
   timer = setTimeout(() => $('avviso').replaceChildren(), azione ? 9000 : 5000);
 }
-function chiedi(titolo, msg, scelte) {
+function chiedi(titolo, msg, scelte, no = 'Annulla') {
   return new Promise(ok => {
     const d = $('dialogo');
     d.replaceChildren(h('h2', null, titolo), h('p', null, msg), h('div', { class: 'azioni' },
-      scelte.map(([t, v, c]) => bott(t, () => d.close(v), c)), bott('Annulla', () => d.close(''))));
+      scelte.map(([t, v, c]) => bott(t, () => d.close(v), c)), bott(no, () => d.close(''))));
     d.returnValue = '';
     d.onclose = () => ok(d.returnValue);
     d.showModal();
@@ -172,7 +174,7 @@ function stato() { document.querySelectorAll('.stato').forEach(e => { e.textCont
 let attesaAvvisi = null, permesso = true, blocco = '';
 function mandaAvvisi() {
   clearTimeout(attesaAvvisi); attesaAvvisi = null;
-  const lista = st.impegni().filter(i => !i.d.fatto && i.d.data).flatMap(i => {
+  const lista = tuttiImpegni().filter(i => !i.d.fatto && i.d.data).flatMap(i => {
     const d = i.d, p = praticaDi(i), dove = d.luogo || (p && luogo(p)), inizio = new Date(`${d.data}T${d.ora || '09:00'}`).getTime();
     return d.avvisi.map(m => ({ id: i.id, quando: inizio - m * 60000, inizio, titolo: [d.cosa, p && fg.etichetta(p.d)].filter(Boolean).join(' · '),
       testo: [aParole(d.data, { weekday: 'long', day: 'numeric', month: 'long' }) + (d.ora ? ', ore ' + d.ora : ''), dove].filter(Boolean).join(' · '),
@@ -215,31 +217,38 @@ function documenti(p) {
     a > 0 && h('span', { class: 'verifica' }, a === 1 ? '1 documento da controllare' : a + ' documenti da controllare')];
 }
 
+const lampada = d => { const s = semaforo(d); return h('span', { class: 'semaforo ' + s.colore }, s.nome); };
+// Agli impegni si aggiunge la scadenza delle integrazioni, con la notifica al giorno di preavviso.
+const scadenze = () => st.vive().filter(p => scadenza(p.d)).map(p => ({ id: p.id + '-s', auto: true,
+  d: { cosa: 'Scadenza integrazioni', data: scadenza(p.d).limite, ora: '', luogo: '', note: '', pratica: p.id, avvisi: [(LIMITE - PREAVVISO) * 1440], fatto: false } }));
+const tuttiImpegni = () => [...st.impegni(), ...scadenze()].sort((a, b) => (a.d.data + a.d.ora).localeCompare(b.d.data + b.d.ora));
+
 /* ---------- elenco ---------- */
-const filtro = { q: '', tipo: '', ordine: 'recenti' };
+const filtro = { q: '', tipo: '', stato: '', ordine: 'recenti' };
 const inCorsoOra = () => st.vive().filter(p => !p.d.conclusa), concluse = () => st.vive().filter(p => p.d.conclusa);
 const archivio = () => rotta() === 'archivio';
 const norm = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 function filtrate() {
   const parole = norm(filtro.q).split(/\s+/).filter(Boolean);
   return (archivio() ? concluse() : inCorsoOra())
+    .filter(p => !filtro.stato || semaforo(p.d).nome === filtro.stato)
     .filter(p => !filtro.tipo || p.d.tipo?.includes(filtro.tipo))
     .filter(p => { const t = norm(CAMPI.map(c => c.t === 'sn' ? '' : testo(c, p.d[c.k])).join(' ')); return parole.every(w => t.includes(w)); })
     .sort((a, b) => filtro.ordine === 'mancanti' ? mancanti(b).length - mancanti(a).length || b.agg - a.agg : b.agg - a.agg);
 }
 function prossima(p) {
-  const i = st.impegni().find(x => x.d.pratica === p.id && !x.d.fatto);
+  const i = tuttiImpegni().find(x => x.d.pratica === p.id && !x.d.fatto);
   return i && [h('br'), `${i.d.cosa}: ${testo({ t: 'date' }, i.d.data)}${i.d.ora ? ', ' + i.d.ora : ''}`];
 }
 function righe() {
   const l = filtrate(), vuoto = !(archivio() ? concluse() : inCorsoOra()).length;
   $('risultati').replaceChildren(l.length ? h('ul', { class: 'elenco' }, l.map(p => h('li', null,
     h('a', { href: '#pratica-' + p.id },
-      h('span', null, h('b', null, p.d.numero ? 'Pratica ' + p.d.numero : 'Pratica senza numero'), h('span', { class: 'muto' }, p.d.tipo?.join(', ') || 'Tipo da indicare')),
+      h('span', null, h('b', null, p.d.numero ? 'Pratica ' + p.d.numero : 'Pratica senza numero'), h('span', { class: 'muto' }, p.d.tipo?.join(', ') || 'Tipo da indicare'), h('br'), lampada(p.d)),
       h('span', null, nome(p) || 'Proprietario da indicare', h('br'), h('span', { class: 'muto' }, luogo(p) || 'Indirizzo da indicare')),
       h('span', null, p.d.conclusa && [h('span', null, 'Conclusa il ' + testo({ t: 'date' }, p.d.conclusa)), h('br')], documenti(p), ...(prossima(p) || []))))))
     : h('div', { class: 'vuoto' }, h('h3', null, !vuoto ? 'Nessuna pratica trovata' : archivio() ? 'L’archivio è vuoto' : concluse().length ? 'Nessuna pratica in corso' : 'Ancora nessuna pratica'),
-      h('p', null, !vuoto ? 'Prova con meno parole o togli il filtro sul tipo.' : archivio() ? 'Quando segni una pratica come conclusa la trovi qui. Il comando è nel passaggio “Riepilogo” della pratica.' : 'Premi “Nuova pratica” e compila la scheda come faresti sul foglio: si salva da sola.')));
+      h('p', null, !vuoto ? 'Prova con meno parole o togli i filtri.' : archivio() ? 'Quando segni una pratica come conclusa la trovi qui. Il comando è nel passo 4 della pratica, “Conclusione”.' : 'Premi “Nuova pratica” e compila la scheda come faresti sul foglio: si salva da sola.')));
 }
 function tendina(id, eti, chiave, voci) {
   return h('label', { for: id }, eti, h('select', { id, onchange: e => { filtro[chiave] = e.target.value; righe(); } },
@@ -265,6 +274,7 @@ function disegnaElenco() {
     cornice && h('p', { class: 'nota' }, 'Anteprima con due pratiche di esempio inventate. Accesso Google, stampa, file e installazione funzionano solo sul sito pubblicato.') || '',
     h('section', { class: 'corpo' }, linguette(archivio() ? 'archivio' : 'elenco', [['elenco', 'In corso'], ['archivio', 'Archivio']], 'Pratiche'), h('div', { class: 'filtri' },
       h('label', { for: 'cerca' }, 'Cerca', h('input', { id: 'cerca', type: 'search', value: filtro.q, placeholder: 'Numero, nome, comune, matricola', oninput: e => { filtro.q = e.target.value; righe(); } })),
+      tendina('f-stato', 'Stato', 'stato', [['', 'Tutti'], ...['Aperta', 'Idoneo', 'Integrazioni', 'Non idoneo'].map(x => [x, x])]),
       tendina('f-tipo', 'Tipo', 'tipo', [['', 'Tutti'], ...CAMPI.find(c => c.k === 'tipo').o.map(o => [o, o])]),
       tendina('f-ordine', 'Ordina per', 'ordine', [['recenti', 'Ultima modifica'], ['mancanti', 'Cose da chiedere']])),
       h('div', { id: 'risultati' })));
@@ -280,7 +290,7 @@ const daChiudere = i => !i.d.fatto && i.d.data < oggi();
 function voci(l, conPratica = true) {
   return h('ul', { class: 'elenco impegni' }, l.map(i => {
     const p = praticaDi(i), dove = i.d.luogo || (p && luogo(p));
-    return h('li', null, h('button', { type: 'button', onclick: () => impegno(i) },
+    return h('li', null, h('button', { type: 'button', onclick: () => i.auto ? (sezione = 'integrazioni', aperta = praticaDi(i), location.hash = 'pratica-' + i.d.pratica) : impegno(i) },
       h('span', null, h('b', null, aParole(i.d.data, { weekday: 'short', day: 'numeric', month: 'long', year: i.d.data.slice(0, 4) === oggi().slice(0, 4) ? undefined : 'numeric' }) + (i.d.ora ? ', ' + i.d.ora : '')),
         i.d.fatto ? h('span', { class: 'muto' }, 'Fatto') : daChiudere(i) && h('span', { class: 'manca' }, 'Da chiudere')),
       h('span', null, i.d.cosa, conPratica && p && h('br'), conPratica && p && h('span', { class: 'muto' }, titolo(p))),
@@ -383,7 +393,7 @@ function rigaTurno() {
     h('a', { href: '#area' }, turno ? 'Cambia nel profilo' : 'Vai al profilo'));
 }
 function disegnaCalendario() {
-  const g = oggi(), ev = st.impegni();
+  const g = oggi(), ev = tuttiImpegni();
   mese ??= g.slice(0, 7);
   const [a, m] = mese.split('-').map(Number), primo = (new Date(a, m - 1, 1).getDay() + 6) % 7, quanti = new Date(a, m, 0).getDate();
   const sposta = n => () => { mese = iso(a, m - 1 + n, 1).slice(0, 7); giorno = null; disegnaCalendario(); };
@@ -418,6 +428,8 @@ function scelte(c, idEti) {
       modifica(c.k, multi ? c.o.filter(o => o === v ? !a.includes(o) : a.includes(o)) : attivo(v) ? '' : v);
       for (const b of box.children) b.setAttribute('aria-pressed', String(attivo(b.dataset.v)));
       if (c.k === 's_copritorrino') suggerimento();
+      if (c.k === 'v_esito' && aperta.d.v_esito === 'Integrazioni') proponiRichiesta();
+      segnaPassi();
     } }, t)));
   return box;
 }
@@ -435,6 +447,40 @@ function campo(c) {
   return h('div', { class: cls }, h('label', { for: id }, c.l), c.gps ? h('div', { class: 'conbott' }, el,
     !cornice && bott('Usa la mia posizione', () => posizione(el)), !cornice && bott('Scegli sulla mappa', () => scegliPunto(el)), bott('Apri in Google Maps', () => mappa(el.value)))
     : c.t === 'tel' ? h('div', { class: 'conbott' }, el, !cornice && bott('Chiama', () => el.value.trim() ? h('a', { href: 'tel:' + el.value.replace(/[^\d+]/g, '') }).click() : avviso('Scrivi prima il numero.'))) : el);
+}
+// Le integrazioni partono da quello che manca: documenti segnati "No" e note rosse non a posto.
+function proponiRichiesta() {
+  const l = [...richieste(aperta.d), ...(aperta.d.rosse || []).filter(n => n.e === 'ko').map(n => n.t + (n.n ? ': ' + n.n : ''))];
+  if (!aperta.d.n_chieste && l.length) modifica('n_chieste', l.join('\n'));
+}
+// Note rosse: si scrivono nel passo 1 e si spuntano sul posto nel passo 2.
+function rosse(sulPosto) {
+  const box = h('div', { class: 'rosse' }), l = aperta.d.rosse || [];
+  const cambia = nuove => { modifica('rosse', nuove); box.replaceWith(rosse(sulPosto)); };
+  const riscrivi = (i, d) => aperta.d.rosse.map((n, k) => k === i ? { ...n, ...d } : n);
+  const nuova = h('input', { id: 'nuova-rossa', maxlength: 500, autocomplete: 'off', placeholder: 'Cosa va controllato sul posto', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); aggiungi(); } } });
+  const aggiungi = () => { const t = nuova.value.trim(); if (t) { cambia([...(aperta.d.rosse || []), { t, e: '', n: '' }]); $('nuova-rossa').focus(); } else nuova.focus(); };
+  box.append(l.length ? h('ul', null, l.map((n, i) => h('li', { class: n.e || null }, h('span', null, n.t),
+    sulPosto ? [h('div', { class: 'scelte', role: 'group', 'aria-label': n.t }, [['ok', 'A posto'], ['ko', 'Non a posto']].map(([v, t]) =>
+      h('button', { type: 'button', 'data-v': v, 'aria-pressed': String(n.e === v), onclick: () => cambia(riscrivi(i, { e: n.e === v ? '' : v })) }, t))),
+      h('input', { value: n.n, maxlength: 500, placeholder: 'Commento', 'aria-label': 'Commento: ' + n.t, oninput: e => modifica('rosse', riscrivi(i, { n: e.target.value.trim() })) })]
+      : [n.e && h('span', { class: 'muto' }, esitoNota(n)), h('button', { type: 'button', class: 'testo', 'data-modifica': true, 'aria-label': 'Togli: ' + n.t, onclick: () => cambia(aperta.d.rosse.filter((_, k) => k !== i)) }, 'Togli')])))
+    : h('p', { class: 'muto' }, sulPosto ? 'Nessuna nota rossa.' : 'Scrivi qui i dubbi emersi dai documenti: li ritrovi nella visita, da spuntare uno per uno.'),
+    h('div', { class: 'conbott', 'data-modifica': true }, h('label', { for: 'nuova-rossa', class: 'nascosta' }, 'Nuova nota rossa'), nuova, bott('Aggiungi', aggiungi)));
+  return box;
+}
+// Termine delle integrazioni, notifica ed email di preavviso.
+function riquadroScadenza() {
+  const d = aperta.d, s = scadenza(d), it = v => testo({ t: 'date' }, v), tecnico = d.n_tecnico !== 'no';
+  const invii = s && AVVISI_EMAIL && s.avviso >= oggi();
+  const manca = s && Math.round((Date.parse(s.limite) - Date.parse(oggi())) / 864e5);
+  return h('div', { id: 'scadenza' },
+    !s ? h('p', { class: 'muto' }, d.n_dal ? 'Nessun termine in corso.' : `I ${LIMITE} giorni partono dalla data della richiesta. Premi “Prepara la mail” oppure scrivi la data.`)
+      : h('p', null, h('b', { class: manca < 0 ? 'manca' : null }, manca < 0 ? `Termine scaduto il ${it(s.limite)}` : `Termine: ${it(s.limite)}, ${manca === 0 ? 'è oggi' : manca === 1 ? 'manca 1 giorno' : `mancano ${manca} giorni`}`), h('br'),
+        `La notifica nell’app è prevista per il ${it(s.avviso)}, al ${PREAVVISO}° giorno.`),
+    invii && conto && h('p', null, `Lo stesso giorno parte un’email a te, ${conto.email}`, d.n_arrivate ? '.' : !d.tec_mail ? '. Al tecnico no: manca la sua email in “Soggetti”.' : tecnico ? `, e al tecnico delegato, ${d.tec_mail}.` : '. Al tecnico non arriva.'),
+    invii && d.tec_mail && !d.n_arrivate && h('label', { class: 'spunta' }, h('input', { type: 'checkbox', checked: tecnico, id: 'avvisa-tecnico', onchange: e => { modifica('n_tecnico', e.target.checked ? 'si' : 'no'); $('scadenza').replaceWith(riquadroScadenza()); $('avvisa-tecnico').focus(); } }), 'Avvisa anche il tecnico delegato'),
+    h('div', { class: 'azioni', 'data-modifica': true }, !cornice && bott('Prepara la mail', mail)));
 }
 function suggerimento() { const s = $('sugg'); if (s) s.hidden = aperta.d.s_copritorrino !== 'Metallo'; }
 // Elenco dei comuni che si apre mentre si scrive. Prima quelli del Comando scelto nel profilo.
@@ -542,9 +588,8 @@ function convalida() {
       const g = await gps();
       if (aperta !== p || !box.isConnected) return;
       if (g.accuracy > 100) throw new Error(`Posizione troppo imprecisa, circa ${distanza(g.accuracy)}. Riprova all’aperto dal telefono, con la posizione precisa attiva.`);
-      const punto = g.latitude.toFixed(5) + ', ' + g.longitude.toFixed(5), ora = new Date();
-      modifica('s_pos', punto); modifica('s_pos_prec', String(Math.round(g.accuracy)));
-      modifica('s_pos_quando', `${testo({ t: 'date' }, oggi())}, ore ${String(ora.getHours()).padStart(2, '0')}:${String(ora.getMinutes()).padStart(2, '0')}`);
+      const punto = g.latitude.toFixed(5) + ', ' + g.longitude.toFixed(5);
+      modifica('s_pos', punto); modifica('s_pos_prec', String(Math.round(g.accuracy))); modifica('s_pos_quando', adesso());
       if (!leggiPunto(p.d.coordinate)) modifica('coordinate', punto);
       avviso('Posizione del bombolone convalidata.');
     } catch (e) { avviso(e.message); }
@@ -576,73 +621,142 @@ function mappa(v) {
 function riassunto() {
   if (!$('riassunto')) return;
   $('titolo').textContent = titolo(aperta);
-  $('riassunto').replaceChildren(h('span', { class: 'muto' }, luogo(aperta) || 'Indirizzo da indicare'), h('span', null, documenti(aperta)), h('span', { class: 'muto stato' }, statoTesto()));
+  $('scadenza')?.contains(document.activeElement) || $('scadenza')?.replaceWith(riquadroScadenza());
+  $('riassunto').replaceChildren(lampada(aperta.d), h('span', { class: 'muto' }, luogo(aperta) || 'Indirizzo da indicare'), h('span', null, documenti(aperta)), h('span', { class: 'muto stato' }, statoTesto()));
   const b = $('chiedere');
   if (!b) return;
   const l = richieste(aperta.d);
   b.hidden = !l.length;
-  b.replaceChildren(h('h3', null, 'Da chiedere al tecnico'), h('ul', null, l.map(t => h('li', null, t))), !cornice && bott('Prepara la mail', mail) || '');
+  b.replaceChildren(h('h3', null, 'Da chiedere al tecnico'), h('ul', null, l.map(t => h('li', null, t))), bott('Vai alle integrazioni', () => { proponiRichiesta(); apriSezione('integrazioni'); scrollTo(0, 0); }));
 }
 function mail() {
   const p = aperta, a = p.d.tec_mail || '';
+  proponiRichiesta();
+  if (!p.d.n_chieste) return avviso('Scrivi prima cosa si chiede.');
+  if (!p.d.n_dal) modifica('n_dal', oggi());
+  apriSezione('integrazioni');
+  const s = scadenza(p.d);
   const corpo = ['Buongiorno,', '', `per la pratica di prevenzione incendi${p.d.numero ? ' n. ' + p.d.numero : ''}${nome(p) ? ', ditta ' + nome(p) : ''}${luogo(p) ? ', ' + luogo(p) : ''}, chiedo a integrazione:`,
-    '', ...richieste(p.d).map(t => '- ' + t), '', 'Cordiali saluti'].join('\r\n');
+    '', ...p.d.n_chieste.split('\n').filter(t => t.trim()).map(t => '- ' + t.trim()), '', ...(s ? [`Il termine è di ${LIMITE} giorni, fino al ${testo({ t: 'date' }, s.limite)}.`, ''] : []), 'Cordiali saluti'].join('\r\n');
   h('a', { href: `mailto:${encodeURIComponent(a)}?subject=${encodeURIComponent('Integrazione pratica' + (p.d.numero ? ' n. ' + p.d.numero : ' prevenzione incendi'))}&body=${encodeURIComponent(corpo)}` }).click();
   if (!a) avviso('Manca la mail del tecnico delegato: aggiungi tu il destinatario.');
 }
+// I quattro passi in alto, con la spunta su quelli completati.
+function segnaPassi() {
+  const d = aperta.d, qui = SEZIONI.find(s => s.id === sezione).passo;
+  const fatti = [!aperti(aperta).length, !!d.v_esito, !!d.n_esito || ['Idoneo', 'Non idoneo'].includes(d.v_esito), !!d.conclusa];
+  $('passi').replaceChildren(...PASSI.map((t, i) => h('a', { href: '#', class: fatti[i] ? 'fatto' : null, 'aria-current': qui === i + 1 && 'step', 'aria-label': `Passo ${i + 1}, ${t}${fatti[i] ? ', completato' : ''}`,
+    onclick: e => { e.preventDefault(); apriSezione(SEZIONI.find(s => s.passo === i + 1).id); scrollTo(0, 0); } }, h('b', null, fatti[i] ? '✓' : String(i + 1)), h('span', null, t))));
+}
+const SU = { rosse: () => rosse(false), verifica: () => rosse(true), convalida, scadenza: riquadroScadenza, firma: conclusione };
 function apriSezione(id) {
   sezione = id;
   const i = SEZIONI.findIndex(s => s.id === id), s = SEZIONI[i];
+  segnaPassi();
+  const mie = SEZIONI.filter(x => x.passo === s.passo);
+  $('schede').hidden = mie.length < 2;
+  $('schede').replaceChildren(...mie.map(x => h('a', { href: '#', 'data-s': x.id, onclick: e => { e.preventDefault(); apriSezione(x.id); scrollTo(0, 0); } }, x.titolo)));
   for (const b of $('schede').children) {
     b.dataset.s === id ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current');
     if (b.dataset.s === id) $('schede').scrollTo({ left: b.offsetLeft - 60 });
   }
   const vai = (t, d) => SEZIONI[i + d] && bott(t + SEZIONI[i + d].titolo, () => { apriSezione(SEZIONI[i + d].id); scrollTo(0, 0); }, d > 0 ? 'primo' : null);
-  $('sezione').replaceChildren(h('div', { class: 'sezione' }, h('h2', null, s.titolo), id === 'impegni' && h('div', { id: 'impegni' }), id === 'documenti' && h('div', { id: 'chiedere', class: 'evid' }), id === 'riepilogo' && riepilogo(), s.gruppi.map(g => h('fieldset', { class: g.evid && 'evid' },
-    g.titolo && h('legend', null, g.titolo), g.convalida ? convalida() : h('div', { class: g.righe ? 'righe' : 'griglia' + (id === 'soggetti' ? ' sog' : '') }, g.campi.map(campo))))),
+  $('sezione').replaceChildren(h('div', { class: 'sezione' }, h('h2', null, s.titolo), id === 'impegni' && h('div', { id: 'impegni' }), id === 'documenti' && h('div', { id: 'chiedere', class: 'evid' }), s.gruppi.map(g => h('fieldset', { class: g.evid ? 'evid' : g.su && 'su-' + g.su },
+    g.titolo && h('legend', null, g.titolo), g.su ? SU[g.su]() : h('div', { class: g.righe ? 'righe' : 'griglia' + (id === 'soggetti' ? ' sog' : '') }, g.campi.map(campo))))),
     h('div', { class: 'passi' }, vai('Indietro: ', -1) || h('a', { class: 'bott', href: aperta.d.conclusa ? '#archivio' : '#elenco' }, 'Torna alle pratiche'), vai('Avanti: ', 1) || h('a', { class: 'bott', href: aperta.d.conclusa ? '#archivio' : '#elenco' }, 'Torna alle pratiche')));
   suggerimento(); riassunto();
   if (id === 'impegni') impegniPratica();
-  if (aperta.d.conclusa) blinda();
+  if (bloccata(aperta.d)) blinda();
 }
-// In archivio la pratica si legge soltanto: per modificarla va riaperta.
+// Firmata o in archivio, la pratica si legge soltanto.
+const bloccata = d => !!(d.conclusa || d.f_firma);
 function blinda() {
   for (const e of $('sezione').querySelectorAll('input,textarea,.scelte button')) e.disabled = true;
-  for (const e of $('sezione').querySelectorAll('.convalida .azioni')) e.remove();
+  for (const e of $('sezione').querySelectorAll('.convalida .azioni,[data-modifica]')) e.remove();
   for (const e of $('sezione').querySelectorAll('.conbott button')) if (!['Chiama', 'Apri in Google Maps'].includes(e.textContent)) e.remove();
 }
 const impegniAperti = p => st.impegni().filter(i => i.d.pratica === p.id && !i.d.fatto);
 // Cosa resta in sospeso, per il passaggio finale e per il PDF.
+const senzaCommento = d => (d.v_esito === 'Non idoneo' && !d.v_commento) || (d.v_esito !== 'Non idoneo' && d.n_esito === 'Non idoneo' && !d.n_commento);
 function sospesi(p) {
-  const n = impegniAperti(p).length, c = confronto(p.d);
-  return [...mancanti(p).map(t => 'Da chiedere: ' + t), ...aperti(p).map(c => 'Da controllare: ' + c.l),
-    !p.d.s_pos && 'Posizione del bombolone da convalidare sul posto', c && !c.vicino && `Posizione rilevata sul posto a ${distanza(c.m)} dal punto della pratica`,
+  const d = p.d, n = impegniAperti(p).length, c = confronto(d), s = semaforo(d), t = scadenza(d);
+  return [!s.finale && (s.nome === 'Aperta' ? 'Esito della visita da indicare' : 'Esito finale delle integrazioni da indicare'), senzaCommento(d) && 'Commento sull’esito non idoneo da scrivere',
+    t && 'Integrazioni attese entro il ' + testo({ t: 'date' }, t.limite), s.nome === 'Integrazioni' && !d.n_dal && 'Data della richiesta di integrazioni da indicare',
+    ...(d.rosse || []).filter(x => !x.e).map(x => 'Nota rossa da controllare: ' + x.t), ...mancanti(p).map(x => 'Da chiedere: ' + x), ...aperti(p).map(x => 'Da controllare: ' + x.l),
+    !d.s_pos && 'Posizione del bombolone da convalidare sul posto', c && !c.vicino && `Posizione rilevata sul posto a ${distanza(c.m)} dal punto della pratica`,
     n > 0 && (n === 1 ? '1 impegno ancora da chiudere' : n + ' impegni ancora da chiudere')].filter(Boolean);
 }
-function riepilogo() {
-  const l = sospesi(aperta), fatta = aperta.d.conclusa;
-  return h('div', null, h('p', null, l.length ? 'Prima di chiudere, guarda cosa resta in sospeso:' : 'Non risulta niente in sospeso.'),
-    l.length > 0 && h('ul', { class: 'daFare' }, l.map(t => h('li', null, t))),
-    h('div', { class: 'azioni' }, !cornice && bott('Crea il PDF riepilogativo', creaPdf, fatta ? 'primo' : null), !fatta && bott('Segna come conclusa', concludi, 'primo')),
-    !fatta && h('p', { class: 'muto' }, 'La pratica conclusa passa in archivio. Puoi riaprirla quando vuoi.'));
+const adesso = () => { const o = new Date(); return `${testo({ t: 'date' }, oggi())}, ore ${String(o.getHours()).padStart(2, '0')}:${String(o.getMinutes()).padStart(2, '0')}`; };
+function disegnoFirma(d) {
+  const NS = 'http://www.w3.org/2000/svg', e = document.createElementNS(NS, 'svg'), t = document.createElementNS(NS, 'path');
+  e.setAttribute('viewBox', '0 0 600 200'); e.setAttribute('role', 'img'); e.setAttribute('aria-label', 'Firma'); e.setAttribute('class', 'firma');
+  t.setAttribute('d', d); e.append(t);
+  return e;
+}
+// Il riquadro dove si firma. I tratti restano in uno spazio di 600 per 200, uguale su ogni schermo.
+function lavagna() {
+  const e = disegnoFirma('');
+  let d = '', ultimo = null;
+  e.setAttribute('aria-label', 'Riquadro per firmare con il dito o il mouse');
+  const punto = v => { const q = e.getBoundingClientRect(), n = (x, m) => Math.max(0, Math.min(m, Math.round(x))); return [n((v.clientX - q.left) / q.width * 600, 600), n((v.clientY - q.top) / q.height * 200, 200)]; };
+  const segna = (c, p) => { if (d.length > 11980) return; d += c + p.join(' '); ultimo = p; e.firstChild.setAttribute('d', d); };
+  e.addEventListener('pointerdown', v => { v.preventDefault(); e.setPointerCapture(v.pointerId); const p = punto(v); segna('M', p); segna('L', [Math.min(600, p[0] + 1), p[1]]); });
+  e.addEventListener('pointermove', v => { if (!ultimo) return; const p = punto(v); if (Math.hypot(p[0] - ultimo[0], p[1] - ultimo[1]) >= 3) segna('L', p); });
+  for (const x of ['pointerup', 'pointercancel']) e.addEventListener(x, () => { ultimo = null; });
+  return { e, leggi: () => d, pulisci: () => { d = ''; ultimo = null; e.firstChild.setAttribute('d', ''); } };
+}
+// Passo 4: cosa resta, firma, documento e proposta di archiviare.
+function conclusione() {
+  const d = aperta.d, s = semaforo(d), l = sospesi(aperta), pronta = s.finale && !senzaCommento(d);
+  const casella = (id, eti, v) => h('div', { class: 'campo w2' }, h('label', { for: id }, eti), h('input', { id, value: v, maxlength: 200, autocomplete: 'off' }));
+  const pdf = !cornice && bott(d.f_firma ? 'Crea il documento conclusivo' : 'Crea un riepilogo provvisorio', creaPdf, d.f_firma ? 'primo' : null);
+  const archivia = !d.conclusa && bott('Archivia la pratica', concludi);
+  const lista = l.length > 0 && [h('p', null, 'Resta in sospeso:'), h('ul', { class: 'daFare' }, l.map(t => h('li', null, t)))];
+  if (d.f_firma) return h('div', null, h('div', { class: 'foglio' }, disegnoFirma(d.f_firma)),
+    h('p', null, h('b', null, d.f_nome), d.f_ruolo && h('br'), d.f_ruolo, h('br'), `${d.f_luogo}, ${d.f_quando}`), lista, h('div', { class: 'azioni' }, pdf, archivia));
+  if (d.conclusa || !pronta) return h('div', null, !d.conclusa && h('p', null, senzaCommento(d) ? 'Prima di firmare scrivi il commento sull’esito non idoneo.' : 'Il documento conclusivo si firma quando c’è l’esito finale, idoneo o non idoneo.'),
+    lista, h('div', { class: 'azioni' }, pdf, archivia));
+  const tela = lavagna(), errore = h('p', { class: 'manca', role: 'alert' }), prima = st.vive().filter(p => p.d.f_nome).sort((a, b) => b.agg - a.agg)[0]?.d.f_nome;
+  const firmaOra = () => {
+    const chi = $('f-nome').value.trim(), dove = $('f-luogo').value.trim();
+    errore.textContent = !chi ? 'Scrivi nome e cognome.' : !dove ? 'Scrivi il luogo.' : tela.leggi().length < 40 ? 'Firma nel riquadro.' : '';
+    if (errore.textContent) return;
+    const { qualifica, comando } = st.profilo();
+    for (const [k, v] of Object.entries({ f_nome: chi, f_luogo: dove, f_ruolo: [qualifica, comando && 'Comando di ' + comando].filter(Boolean).join(', '), f_quando: adesso(), f_firma: tela.leggi() })) modifica(k, v);
+    disegnaScheda();
+    avviso('Documento firmato.');
+  };
+  return h('div', null, lista, h('div', { class: 'griglia' }, casella('f-nome', 'Nome e cognome', prima || ''), casella('f-luogo', 'Luogo', d.comune || '')),
+    h('p', { class: 'invito' }, 'Firma qui sotto con il dito o con il mouse. Data e ora si aggiungono da sole.'), h('div', { class: 'foglio' }, tela.e), errore,
+    h('div', { class: 'azioni' }, bott('Firma il documento', firmaOra, 'primo'), bott('Cancella e rifai', tela.pulisci)),
+    h('p', { class: 'muto' }, 'È una firma grafica, non una firma digitale. Dopo la firma la pratica non si modifica più, a meno di togliere la firma.'), h('div', { class: 'azioni' }, pdf, archivia));
+}
+function togliFirma() {
+  for (const k of ['f_firma', 'f_quando', 'f_ruolo']) modifica(k, '');
+  disegnaScheda();
 }
 async function creaPdf(e) {
   const b = e.currentTarget, p = aperta, d = p.d, nota = b.textContent;
+  let fatto = false;
   b.disabled = true; b.textContent = 'Preparo il PDF…';
   try {
     const { pdf } = await import('./riepilogo.js'), l = sospesi(p), c = confronto(d);
-    const parti = SEZIONI.map(s => ({ titolo: s.titolo, gruppi: s.gruppi.map(g => ({ titolo: g.titolo, righe: [
-      ...g.campi.filter(c => d[c.k] != null && d[c.k] !== '' && !c.di).map(c => [c.l, testo(c, d[c.k]) + (c.doc && d[c.k + '_data'] ? ', del ' + testo({ t: 'date' }, d[c.k + '_data']) : '')]),
+    const parti = SEZIONI.filter(s => s.id !== 'conclusione').map(s => ({ titolo: s.titolo, gruppi: s.gruppi.map(g => ({ titolo: g.titolo, righe: [
+      ...g.campi.filter(c => d[c.k] != null && d[c.k] !== '' && !c.di && !['note', 'firma'].includes(c.t) && c.k !== 'n_tecnico').map(c => [c.l, testo(c, d[c.k]) + (c.doc && d[c.k + '_data'] ? ', del ' + testo({ t: 'date' }, d[c.k + '_data']) : '')]),
       ...g.campi.filter(x => x.di && d[x.k] && !d[x.di]).map(x => [x.eti, testo(x, d[x.k])]),
-      ...(g.convalida && c ? [['Distanza dal punto della pratica', distanza(c.m)]] : [])] })).filter(g => g.righe.length) })).filter(s => s.gruppi.length);
+      ...g.campi.filter(x => x.t === 'note').flatMap(x => (d[x.k] || []).map(n => [n.t, esitoNota(n)])),
+      ...(g.su === 'convalida' && c ? [['Distanza dal punto della pratica', distanza(c.m)]] : [])] })).filter(g => g.righe.length) })).filter(s => s.gruppi.length);
     const imp = st.impegni().filter(i => i.d.pratica === p.id);
     if (imp.length) parti.push({ titolo: 'Impegni', gruppi: [{ righe: imp.map(({ d: i }) => [testo({ t: 'date' }, i.data) + (i.ora ? ', ' + i.ora : ''), i.cosa + (i.fatto ? ' (fatto)' : '') + (i.note ? '. ' + i.note : '')]) }] });
     if (l.length) parti.push({ titolo: 'In sospeso', gruppi: [{ righe: l.map(t => [t]) }] });
-    const byte = await pdf({ titolo: titolo(p), sotto: luogo(p), stato: d.conclusa ? 'Conclusa il ' + testo({ t: 'date' }, d.conclusa) : 'Pratica in corso', parti, data: testo({ t: 'date' }, oggi()) });
-    const file = ['Riepilogo pratica', d.numero, nome(p)].filter(Boolean).join(' ').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\w.-]+/g, ' ').trim();
-    scarica(file + '.pdf', 'application/pdf', byte);
+    const s = semaforo(d), byte = await pdf({ titolo: titolo(p), sotto: luogo(p), parti, esito: s, finale: !!d.f_firma,
+      stato: [s.nome === 'Integrazioni' && scadenza(d) ? 'Integrazioni attese entro il ' + testo({ t: 'date' }, scadenza(d).limite) : '', d.conclusa && 'Archiviata il ' + testo({ t: 'date' }, d.conclusa)].filter(Boolean).join('. '),
+      firma: d.f_firma && { tratti: d.f_firma, nome: d.f_nome, ruolo: d.f_ruolo, dove: `${d.f_luogo}, ${d.f_quando}` }, data: testo({ t: 'date' }, oggi()) });
+    const file = [d.f_firma ? 'Documento conclusivo pratica' : 'Riepilogo pratica', d.numero, nome(p)].filter(Boolean).join(' ').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\w.-]+/g, ' ').trim();
+    scarica(file + '.pdf', 'application/pdf', byte); fatto = true;
   } catch (x) { console.warn(x); avviso('Il PDF non è stato creato. Controlla la connessione e riprova.'); }
   b.disabled = false; b.textContent = nota;
+  if (fatto && d.f_firma && !d.conclusa && aperta === p && await chiedi('Archiviare la pratica?', 'Il documento conclusivo è pronto. In archivio la pratica resta consultabile e si può riaprire.', [['Archivia', 'si', 'primo']], 'Non ora')) archiviaOra();
 }
 async function cambiaConclusa(p, data) {
   const d = { ...p.d };
@@ -651,12 +765,15 @@ async function cambiaConclusa(p, data) {
   inviaTraPoco();
 }
 async function concludi() {
+  const l = sospesi(aperta);
+  if (!l.length || await chiedi('Archiviare lo stesso?', l.length === 1 ? 'Resta una cosa in sospeso. ' + l[0] + '.' : `Restano ${l.length} cose in sospeso. Le ritrovi nella pratica anche dopo.`, [['Archivia', 'si', 'primo']])) archiviaOra();
+}
+async function archiviaOra() {
   await salvaOra();
-  const p = aperta, l = sospesi(p);
-  if (l.length && !await chiedi('Concludere lo stesso?', l.length === 1 ? 'Resta una cosa in sospeso. ' + l[0] + '.' : `Restano ${l.length} cose in sospeso. Le ritrovi nel riepilogo anche dopo.`, [['Segna come conclusa', 'si', 'primo']])) return;
-  await cambiaConclusa(st.pratiche.get(p.id) || p, oggi());
+  const id = aperta.id;
+  await cambiaConclusa(st.pratiche.get(id) || aperta, oggi());
   location.hash = 'archivio';
-  avviso('Pratica conclusa e spostata in archivio.', ['Annulla', () => riapri(p.id)]);
+  avviso('Pratica conclusa e spostata in archivio.', ['Annulla', () => riapri(id)]);
 }
 async function riapri(id) {
   await cambiaConclusa(st.pratiche.get(id));
@@ -664,9 +781,12 @@ async function riapri(id) {
 }
 function disegnaScheda() {
   base = firma(aperta);
-  vista.replaceChildren(h('div', { class: 'scheda-testa' }, h('h1', { id: 'titolo' }), h('p', { id: 'riassunto', class: 'riassunto' }),
-    h('div', { class: 'schede', id: 'schede' }, SEZIONI.map(s => h('a', { href: '#', 'data-s': s.id, onclick: e => { e.preventDefault(); apriSezione(s.id); scrollTo(0, 0); } }, s.titolo)))),
-    h('div', { class: 'corpo' + (aperta.d.conclusa ? ' archiviata' : '') }, aperta.d.conclusa && h('div', { class: 'conclusa' }, h('p', null, h('b', null, 'Conclusa il ' + testo({ t: 'date' }, aperta.d.conclusa)), '. È in archivio e si può solo leggere.'), bott('Riapri la pratica', () => riapri(aperta.id))), h('div', { id: 'sezione' }), h('div', { class: 'azioni' },
+  const d = aperta.d;
+  vista.replaceChildren(h('div', { class: 'scheda-testa' }, h('h1', { id: 'titolo' }), h('p', { id: 'riassunto', class: 'riassunto' })),
+    h('div', { class: 'scheda-guida' }, h('div', { id: 'passi', class: 'percorso', role: 'group', 'aria-label': 'Passi della pratica' }), h('div', { class: 'schede', id: 'schede' })),
+    h('div', { class: 'corpo' + (bloccata(d) ? ' archiviata' : '') },
+      d.conclusa ? h('div', { class: 'conclusa' }, h('p', null, h('b', null, 'Conclusa il ' + testo({ t: 'date' }, d.conclusa)), '. È in archivio e si può solo leggere.'), bott('Riapri la pratica', () => riapri(aperta.id)))
+        : d.f_firma && h('div', { class: 'conclusa' }, h('p', null, h('b', null, 'Firmata il ' + d.f_quando), '. Per modificarla va tolta la firma.'), bott('Togli la firma', togliFirma)), h('div', { id: 'sezione' }), h('div', { class: 'azioni' },
       !cornice && bott('Stampa la scheda', () => { stampa(aperta); ponte.app ? ponte.manda('stampa', { nome: titolo(aperta) }) : print(); }), bott('Elimina pratica', elimina, 'via'))));
   apriSezione(sezione);
 }
@@ -687,7 +807,7 @@ async function elimina() {
   }]);
 }
 function stampa(p) {
-  $('stampa').replaceChildren(h('h1', null, titolo(p)), h('p', null, [luogo(p), p.d.conclusa && 'Conclusa il ' + testo({ t: 'date' }, p.d.conclusa)].filter(Boolean).join('. ')), ...SEZIONI.filter(s => s.gruppi.length).flatMap(s => [h('h2', null, s.titolo),
+  $('stampa').replaceChildren(h('h1', null, titolo(p)), h('p', null, [luogo(p), p.d.conclusa && 'Conclusa il ' + testo({ t: 'date' }, p.d.conclusa)].filter(Boolean).join('. ')), ...SEZIONI.map(s => ({ ...s, gruppi: s.gruppi.filter(g => g.campi.length) })).filter(s => s.gruppi.length).flatMap(s => [h('h2', null, s.titolo),
     ...s.gruppi.flatMap(g => [g.titolo && h('h3', null, g.titolo), h('dl', null, g.campi.map(c => h('div', null, h('dt', null, c.eti || c.l), h('dd', null, testo(c, p.d[c.k]) || '–'))))])].filter(Boolean)));
 }
 
@@ -704,8 +824,8 @@ function csv() {
     if (/^[=@\t\r]/.test(s) || (/^[+-]/.test(s) && !/^[+-][\d\s.,]+$/.test(s))) s = "'" + s; // Excel non deve leggerla come formula
     return '"' + s.replace(/"/g, '""') + '"';
   };
-  const testate = CAMPI.map(intestazione);
-  return '\ufeff' + [testate, ...st.vive().map(p => CAMPI.map(c => testo(c, p.d[c.k])))].map(r => r.map(cella).join(';')).join('\r\n');
+  const testate = ['Stato', ...CAMPI.map(intestazione)];
+  return '\ufeff' + [testate, ...st.vive().map(p => [semaforo(p.d).nome, ...CAMPI.map(c => testo(c, p.d[c.k]))])].map(r => r.map(cella).join(';')).join('\r\n');
 }
 async function importa(e) {
   const f = e.target.files[0];

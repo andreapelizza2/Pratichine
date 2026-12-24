@@ -6,3 +6,5 @@ export const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycby95dcsqo81v4
 // Vuoto: niente pulsante Google. Da riempire dopo aver attivato il provider Google in Firebase, con
 // 200230532958-79hn0ncbog798i0uft8iccnbjde7g6lr.apps.googleusercontent.com
 export const GOOGLE_CLIENT_ID = '';
+// true: lo script del foglio manda l'email al 40° giorno delle integrazioni (funzione `avvisi` attivata con `prepara`).
+export const AVVISI_EMAIL = false;

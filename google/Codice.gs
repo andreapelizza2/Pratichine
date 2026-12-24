@@ -11,6 +11,9 @@ const APPROVAZIONE = true;
 // true: chi non riceve l'email di conferma entra lo stesso, se il proprietario lo approva.
 const SENZA_CONFERMA = true;
 
+// Integrazioni: giorni di tempo dalla richiesta e giorno dell'email di avviso. Gli stessi di schema.js.
+const LIMITE = 45, PREAVVISO = 40;
+
 const TECNICHE = ['ID', 'Versione', 'Ricevuta', 'Eliminata', 'Dati']; // colonne nascoste
 const TIPI = ['impegno', 'profilo']; // il resto sono pratiche
 const VISIBILI = ['Account', 'Ultima modifica'];
@@ -33,6 +36,58 @@ function prepara() {
   foglio_('Impegni');
   foglio_('Turni');
   cerca_('prova'); // fa chiedere a Google il permesso di contattare Firebase
+  // Ogni mattina controlla le integrazioni in scadenza.
+  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'avvisi')) {
+    ScriptApp.newTrigger('avvisi').timeBased().everyDays(1).atHour(8).inTimezone('Europe/Rome').create();
+  }
+  avvisi();
+}
+
+/**
+ * Email al 40° giorno dalla richiesta di integrazioni: a chi segue la pratica e, se non l'ha escluso, al tecnico delegato.
+ * Parte da sola ogni mattina. Ogni email si manda una volta sola per richiesta.
+ */
+function avvisi() {
+  const s = foglio_('Pratiche'), tab = s.getDataRange().getValues(), testa = tab[0].map(String), col = n => testa.indexOf(n);
+  const attivi = new Set(utenti_().filter(u => u.stato === 'abilitato' || u.stato === 'proprietario').map(u => u.email));
+  const memoria = PropertiesService.getScriptProperties(), noti = memoria.getProperties();
+  const oggi = Utilities.formatDate(new Date(), 'Europe/Rome', 'yyyy-MM-dd'), vive = new Set();
+  tab.slice(1).forEach(r => {
+    const email = String(r[col('Account')]).toLowerCase();
+    if (!attivi.has(email) || r[col('Eliminata')] || !r[col('Dati')]) return;
+    try {
+      const p = JSON.parse(r[col('Dati')]), d = p.d || {};
+      if (!attesaIntegrazioni_(d)) return;
+      const chiave = 'avviso-' + p.id, giorni = Math.round((Date.parse(oggi) - Date.parse(d.n_dal)) / 864e5);
+      vive.add(chiave);
+      if (giorni < PREAVVISO || giorni > LIMITE) return;
+      const fatte = String(noti[chiave] || '').split('|'), gia = fatte[0] === d.n_dal ? fatte.slice(1) : [];
+      const tecnico = !d.n_arrivate && d.n_tecnico !== 'no' && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(d.tec_mail || '') ? d.tec_mail : '';
+      [['io', email], ['tecnico', tecnico]].forEach(([chi, a]) => {
+        if (!a || gia.indexOf(chi) >= 0 || MailApp.getRemainingDailyQuota() < 1) return;
+        MailApp.sendEmail({ to: a, replyTo: email, name: 'Pratichine', subject: riga_('Integrazioni in scadenza, ' + nomePratica_(d)), body: lettera_(d, LIMITE - giorni, chi === 'tecnico') });
+        gia.push(chi);
+        memoria.setProperty(chiave, [d.n_dal].concat(gia).join('|'));
+      });
+    } catch (x) { console.error(x); } // una pratica con un problema non ferma le altre
+  });
+  Object.keys(noti).forEach(k => { if (k.indexOf('avviso-') === 0 && !vive.has(k)) memoria.deleteProperty(k); });
+}
+
+// Le stesse regole del semaforo giallo in schema.js.
+function attesaIntegrazioni_(d) {
+  return /^\d{4}-\d\d-\d\d$/.test(d.n_dal || '') && !d.conclusa && !d.n_esito && d.v_esito !== 'Idoneo' && d.v_esito !== 'Non idoneo';
+}
+const riga_ = t => String(t).replace(/\s+/g, ' ').slice(0, 200);
+const nomePratica_ = d => riga_('pratica' + (d.numero ? ' n. ' + d.numero : ' di prevenzione incendi'));
+function lettera_(d, restano, tecnico) {
+  const limite = new Date(Date.parse(d.n_dal) + LIMITE * 864e5).toISOString().slice(0, 10).split('-').reverse().join('/');
+  const ditta = riga_([d.prop_cognome, d.prop_nome].filter(Boolean).join(' ')), dove = riga_([d.via, d.civico, d.contrada, d.comune].filter(Boolean).join(' '));
+  return ['Buongiorno,', '', `il ${limite} scade il termine di ${LIMITE} giorni per le integrazioni della ${nomePratica_(d)}${ditta ? ', ditta ' + ditta : ''}${dove ? ', ' + dove : ''}.`,
+    restano > 1 ? `Mancano ${restano} giorni.` : restano === 1 ? 'Manca 1 giorno.' : 'Il termine scade oggi.', '']
+    .concat(d.n_chieste ? ['Integrazioni richieste:', String(d.n_chieste).slice(0, 5000), ''] : [])
+    .concat(tecnico ? ['Se le hai già inviate, non tenere conto di questo messaggio.'] : [d.n_arrivate ? 'Risultano ricevute: resta da indicare l’esito finale.' : 'Non risultano ancora ricevute.'])
+    .concat(['', 'Messaggio automatico di Pratichine']).join('\n');
 }
 
 function doGet() {

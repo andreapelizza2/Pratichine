@@ -13,7 +13,7 @@ async function prepara() {
 }
 
 // parti: [{ titolo, gruppi: [{ titolo, righe: [[voce, valore]] }] }]. Restituisce i byte del file.
-export async function pdf({ titolo, sotto, stato, parti, data }) {
+export async function pdf({ titolo, sotto, stato, esito, finale, firma, parti, data }) {
   const [normale, forte] = await (pronto ??= prepara().catch(e => { pronto = null; throw e; }));
   const doc = new self.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
   for (const [file, dati, stile] of [['n.ttf', normale, 'normal'], ['f.ttf', forte, 'bold']]) { doc.addFileToVFS(file, dati); doc.addFont(file, 'Barlow', stile); }
@@ -28,11 +28,15 @@ export async function pdf({ titolo, sotto, stato, parti, data }) {
 
   doc.setFillColor('#b8161c').rect(0, 0, 210, 14, 'F');
   carattere(13, 'bold', '#ffffff'); doc.text('Pratichine', SX, 9.2);
-  carattere(10, 'normal', '#ffffff'); doc.text('Riepilogo della pratica di prevenzione incendi', DX, 9.2, { align: 'right' });
+  carattere(10, 'normal', '#ffffff'); doc.text(finale ? 'Documento conclusivo, prevenzione incendi' : 'Riepilogo provvisorio, prevenzione incendi', DX, 9.2, { align: 'right' });
   y = 21;
   scrivi(titolo, SX, DX - SX, carattere(19, 'bold') * 0.95);
   if (sotto) scrivi(sotto, SX, DX - SX, carattere(12));
-  scrivi(stato, SX, DX - SX, carattere(11, 'normal', '#6a5553'));
+  y += 2;
+  doc.setFillColor({ blu: '#1f5fbf', verde: '#1c7a3d', giallo: '#f2c200', rosso: '#c4161c' }[esito.colore]).roundedRect(SX, y, 52, 8, 1.5, 1.5, 'F');
+  carattere(12, 'bold', esito.colore === 'giallo' ? '#231716' : '#ffffff'); doc.text(esito.nome, SX + 26, y + 5.5, { align: 'center' });
+  y += 10;
+  if (stato) scrivi(stato, SX, DX - SX, carattere(11, 'normal', '#6a5553'));
 
   for (const p of parti) {
     y += 5; spazio(22);
@@ -54,6 +58,21 @@ export async function pdf({ titolo, sotto, stato, parti, data }) {
         doc.setDrawColor('#d9cbc9').setLineWidth(0.15).line(SX, y + 0.7, DX, y + 0.7); y += 1.7;
       }
     }
+  }
+  if (firma) {
+    y += 8; spazio(52);
+    const X = 110, L = DX - X;
+    carattere(10, 'normal', '#6a5553'); doc.text(firma.dove, SX, y + 4);
+    doc.setDrawColor('#231716').setLineWidth(0.5).setLineCap('round');
+    for (const tratto of firma.tratti.split('M').slice(1)) {
+      const p = tratto.split('L').map(c => c.split(' ').map(Number));
+      for (let i = 1; i < p.length; i++) doc.line(X + p[i - 1][0] / 600 * L, y + p[i - 1][1] / 600 * L, X + p[i][0] / 600 * L, y + p[i][1] / 600 * L);
+    }
+    y += L / 3 + 1;
+    doc.setLineWidth(0.2).line(X, y, DX, y); y += 1;
+    scrivi(firma.nome, X, L, carattere(11, 'bold'));
+    if (firma.ruolo) scrivi(firma.ruolo, X, L, carattere(10));
+    scrivi('Firma grafica, non digitale', X, L, carattere(8, 'normal', '#6a5553'));
   }
   const pagine = doc.getNumberOfPages();
   for (let i = 1; i <= pagine; i++) {

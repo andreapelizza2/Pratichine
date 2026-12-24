@@ -1,7 +1,7 @@
 // Archivio nel foglio Google, attraverso lo script google/Codice.gs.
 import { SCRIPT_URL } from './config.js';
 import * as ac from './accesso.js';
-import { CAMPI, intestazione, testo, avviso, nome, luogo } from './schema.js';
+import { CAMPI, intestazione, testo, avviso, nome, luogo, semaforo, scadenza } from './schema.js';
 import { daSincronizzare, valida, unisci, pratiche, scrivi, pulita } from './store.js';
 
 export const configurato = !!(ac.attivo && SCRIPT_URL);
@@ -16,7 +16,8 @@ const diImpegno = i => pratiche.get(i.d.pratica)?.d || {};
 function mostra(p) {
   if (p.eliminata) return {};
   if (p.tipo === 'profilo') return { Turno: p.d.turno === 'G' ? 'Giornaliero' : p.d.turno, Salto: p.d.salto, Comando: p.d.comando, Qualifica: p.d.qualifica };
-  if (p.tipo !== 'impegno') return Object.fromEntries(CAMPI.map(c => [intestazione(c), testo(c, p.d[c.k])]));
+  if (p.tipo !== 'impegno') return { ...Object.fromEntries(CAMPI.map(c => [intestazione(c), testo(c, p.d[c.k])])),
+    Stato: semaforo(p.d).nome, 'Scadenza integrazioni': (scadenza(p.d)?.limite || '').split('-').reverse().join('/') };
   const d = p.d, q = diImpegno(p);
   return { Impegno: d.cosa, Giorno: d.data.split('-').reverse().join('/'), Ora: d.ora, 'Pratica n°': q.numero || '', Ditta: nome(q),
     Luogo: d.luogo || luogo(q), Note: d.note, Notifiche: d.avvisi.map(avviso).join(', '), Fatto: d.fatto ? 'Sì' : 'No' };

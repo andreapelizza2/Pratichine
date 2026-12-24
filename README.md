@@ -19,7 +19,7 @@ Si fa una volta sola, con l'account Google che gestirà il sito e il foglio.
 
 1. Nel foglio Google apri **Estensioni > Apps Script**.
 2. Sostituisci tutto con il contenuto di [`google/Codice.gs`](google/Codice.gs), metti la `apiKey` al posto di `INCOLLA_QUI_LA_CHIAVE_FIREBASE` e salva.
-3. Scegli la funzione `prepara` e premi **Esegui**. Google chiede le autorizzazioni e può avvisare che l'app non è verificata, perché lo script è personale: "Avanzate", poi continua. Nel foglio compaiono le schede **Pratiche**, **Impegni**, **Turni** e **Utenti**.
+3. Scegli la funzione `prepara` e premi **Esegui**. Google chiede le autorizzazioni e può avvisare che l'app non è verificata, perché lo script è personale: "Avanzate", poi continua. Nel foglio compaiono le schede **Pratiche**, **Impegni**, **Turni** e **Utenti**. `prepara` accende anche il controllo di ogni mattina che manda l'email al 40° giorno delle integrazioni (funzione `avvisi`): poi in `config.js` si mette `AVVISI_EMAIL = true`.
 4. **Esegui il deployment > Nuovo deployment > App web**. Esegui come: **Me**. Chi ha accesso: **Chiunque**. Copia l'indirizzo che finisce con `/exec`.
 
 "Chiunque" vuol dire che lo script riceve le richieste del sito. Risponde solo a chi è entrato ed è abilitato nella scheda **Utenti**, e dà a ciascuno solo le proprie pratiche.

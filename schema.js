@@ -1,5 +1,6 @@
 // Struttura della scheda, ricavata dalla check list cartacea e dagli audio che la spiegano.
-// tipo: text, tel, email, date, num, area (testo lungo), sn (sì/no), uno (una scelta), piu (più scelte)
+// tipo: text, tel, email, date, num, area (testo lungo), sn (sì/no), uno (una scelta), piu (più scelte),
+// note (elenco di note rosse), firma (tratti disegnati). Un gruppo con `su` lo disegna app.js.
 const sn = (k, l, extra) => ({ k, l, t: 'sn', ...extra });
 const tx = (k, l, extra) => ({ k, l, t: 'text', ...extra });
 
@@ -22,8 +23,13 @@ export const SOGGETTI = [
   ['altro', 'Inquilino, vicino di casa o altro'],
 ];
 
+export const ESITI = ['Idoneo', 'Integrazioni', 'Non idoneo'];
+export const PASSI = ['Documenti', 'Visita', 'Integrazioni', 'Conclusione'];
+// Termine per le integrazioni e giorno dell'avviso, contati dalla richiesta. Per l'email vedi anche google/Codice.gs.
+export const LIMITE = 45, PREAVVISO = 40;
+
 export const SEZIONI = [
-  { id: 'pratica', titolo: 'Pratica', gruppi: [
+  { id: 'pratica', passo: 1, titolo: 'Pratica', gruppi: [
     { campi: [
       { k: 'tipo', l: 'Tipo di pratica', t: 'piu', o: ['SCIA', 'Voltura', 'Cambio fornitore', 'Nuovo impianto'], w: 4 },
       tx('numero', 'Pratica di prevenzione n°'), tx('protocollo', 'N° protocollo'),
@@ -33,12 +39,12 @@ export const SEZIONI = [
       tx('via', 'Via / piazza', { w: 3 }), tx('civico', 'N°'),
       tx('coordinate', 'Coordinate', { w: 4, gps: true, ph: '44.12345, 12.12345' }) ] } ] },
 
-  { id: 'soggetti', titolo: 'Soggetti', gruppi: SOGGETTI.map(([p, titolo]) => ({ titolo, campi: [
+  { id: 'soggetti', passo: 1, titolo: 'Soggetti', gruppi: SOGGETTI.map(([p, titolo]) => ({ titolo, campi: [
     tx(p + '_cognome', 'Cognome'), tx(p + '_nome', 'Nome'),
     { k: p + '_tel', l: 'Telefono', t: 'tel' }, { k: p + '_mail', l: 'Mail', t: 'email' },
     sn(p + '_ci', 'Carta d’identità') ] })) },
 
-  { id: 'bombolone', titolo: 'Bombolone', gruppi: [
+  { id: 'bombolone', passo: 1, titolo: 'Bombolone', gruppi: [
     { campi: [
       { k: 'b_m3', l: 'Capacità (m³)', t: 'num' }, tx('b_tipo', 'Tipo', { ph: 'C1, C2…' }),
       tx('b_marca', 'Marca / costruttore'), { k: 'b_anno', l: 'Anno', t: 'num' },
@@ -47,12 +53,30 @@ export const SEZIONI = [
       sn('b_radicale', 'Protezione radicale', { w: 2 }), sn('b_comodato', 'In comodato d’uso', { w: 2 }),
       { k: 'b_note', l: 'Note', t: 'area', w: 4 } ] } ] },
 
-  { id: 'documenti', titolo: 'Documenti', gruppi: [
+  { id: 'documenti', passo: 1, titolo: 'Documenti', gruppi: [
     { titolo: 'Analisi dei documenti', righe: true, campi: DOC.flatMap(([k, l]) => [
       sn(k, l, { doc: 1 }), { k: k + '_data', l: 'Data', t: 'date', di: k, eti: l + ', data' }]) },
-    { campi: [{ k: 'd_note', l: 'Note alla documentazione tecnica', t: 'area', w: 4 }] } ] },
+    { campi: [{ k: 'd_note', l: 'Note alla documentazione tecnica', t: 'area', w: 4 }] },
+    { titolo: 'Note rosse', su: 'rosse', campi: [{ k: 'rosse', l: 'Note rosse', t: 'note' }] } ] },
 
-  { id: 'interna', titolo: 'Parte interna', gruppi: [
+  { id: 'impegni', passo: 1, titolo: 'Impegni', gruppi: [] }, // disegnata da app.js: gli impegni sono voci a parte
+
+  { id: 'sopralluogo', passo: 2, titolo: 'Sopralluogo', gruppi: [
+    { titolo: 'Note rosse da controllare sul posto', su: 'verifica', campi: [] },
+    { titolo: 'Posizione del bombolone', su: 'convalida', campi: [ // si riempiono con il GPS, da app.js
+      tx('s_pos', 'Posizione rilevata sul posto'), tx('s_pos_quando', 'Convalidata il'), { k: 's_pos_prec', l: 'Precisione (m)', t: 'num' } ] },
+    { titolo: 'Copritorrino', campi: [
+      { k: 's_copritorrino', l: 'Materiale', t: 'uno', o: ['Metallo', 'Plastica', 'Cemento'], w: 4 } ] },
+    { titolo: 'Attorno al deposito', righe: true, campi: [
+      sn('s_equipotenziali', 'Equipotenziali'), sn('s_lucchetti', 'Lucchetti'), sn('s_picchetti', 'Picchetti'),
+      sn('s_coperchio', 'Coperchio in plastica del serbatoio'), sn('s_fioriere', 'Fioriere / cordoli'), sn('s_alberi', 'Alberi'),
+      sn('s_estintori', 'Estintori') ] },
+    { campi: [
+      tx('s_estintori_note', 'Note estintori', { w: 3 }), { k: 's_recinzione', l: 'Altezza recinzione (m)', t: 'num' },
+      { k: 's_cartelli', l: 'Cartelli', t: 'piu', o: ['Usurati', 'Non presenti', 'Mancano scritte'], w: 4 },
+      { k: 's_note', l: 'Note al sopralluogo', t: 'area', w: 4 } ] } ] },
+
+  { id: 'interna', passo: 2, titolo: 'Parte interna', gruppi: [
     { titolo: 'Al controllo vengono esposte le dichiarazioni 37/2008?', evid: true, righe: true, campi: [
       sn('i_esposte_9860', 'UNI 9860 (tubo di adduzione)'), sn('i_esposte_7129', 'UNI 7129 / 7131 (impianto interno)') ] },
     { titolo: 'Impianto interno UNI 7129 / UNI 7131', righe: true, campi: [
@@ -69,22 +93,24 @@ export const SEZIONI = [
       sn('f_stesso', 'Caldaia e piano cottura sono nello stesso locale'), sn('f_fori', 'Ci sono i fori in quel locale') ] },
     { campi: [{ k: 'i_altri', l: 'Altri utilizzatori (specificare)', t: 'area', w: 4 }] } ] },
 
-  { id: 'sopralluogo', titolo: 'Sopralluogo', gruppi: [
-    { titolo: 'Posizione del bombolone', convalida: true, campi: [ // si riempiono con il GPS, da app.js
-      tx('s_pos', 'Posizione rilevata sul posto'), tx('s_pos_quando', 'Convalidata il'), { k: 's_pos_prec', l: 'Precisione (m)', t: 'num' } ] },
-    { titolo: 'Copritorrino', campi: [
-      { k: 's_copritorrino', l: 'Materiale', t: 'uno', o: ['Metallo', 'Plastica', 'Cemento'], w: 4 } ] },
-    { titolo: 'Attorno al deposito', righe: true, campi: [
-      sn('s_equipotenziali', 'Equipotenziali'), sn('s_lucchetti', 'Lucchetti'), sn('s_picchetti', 'Picchetti'),
-      sn('s_coperchio', 'Coperchio in plastica del serbatoio'), sn('s_fioriere', 'Fioriere / cordoli'), sn('s_alberi', 'Alberi'),
-      sn('s_estintori', 'Estintori') ] },
-    { campi: [
-      tx('s_estintori_note', 'Note estintori', { w: 3 }), { k: 's_recinzione', l: 'Altezza recinzione (m)', t: 'num' },
-      { k: 's_cartelli', l: 'Cartelli', t: 'piu', o: ['Usurati', 'Non presenti', 'Mancano scritte'], w: 4 },
-      { k: 's_note', l: 'Note al sopralluogo', t: 'area', w: 4 } ] } ] },
+  { id: 'esito', passo: 2, titolo: 'Esito visita', gruppi: [ { campi: [
+    { k: 'v_data', l: 'Data della visita', t: 'date', w: 2 },
+    { k: 'v_esito', l: 'Esito', t: 'uno', o: ESITI, w: 4 },
+    { k: 'v_commento', l: 'Commento (serve se non è idoneo)', t: 'area', w: 4 } ] } ] },
 
-  { id: 'impegni', titolo: 'Impegni', gruppi: [] }, // disegnata da app.js: gli impegni sono voci a parte
-  { id: 'riepilogo', titolo: 'Riepilogo', gruppi: [] }, // idem: cosa manca, PDF e chiusura
+  { id: 'integrazioni', passo: 3, titolo: 'Integrazioni', gruppi: [
+    { titolo: 'Richiesta', campi: [
+      { k: 'n_chieste', l: 'Cosa si chiede, una voce per riga', t: 'area', w: 4 },
+      { k: 'n_dal', l: 'Chieste il', t: 'date', w: 2 }, { k: 'n_arrivate', l: 'Ricevute il', t: 'date', w: 2 } ] },
+    { su: 'scadenza', campi: [sn('n_tecnico', 'Avvisa anche il tecnico delegato')] },
+    { titolo: 'Valutazione', campi: [
+      { k: 'n_esito', l: 'Esito finale', t: 'uno', o: [ESITI[0], ESITI[2]], w: 4 },
+      { k: 'n_commento', l: 'Commento (serve se non è idoneo)', t: 'area', w: 4 } ] } ] },
+
+  { id: 'conclusione', passo: 4, titolo: 'Conclusione', gruppi: [
+    { titolo: 'Firma', su: 'firma', campi: [
+      tx('f_nome', 'Nome e cognome'), tx('f_ruolo', 'Qualifica e Comando'), tx('f_luogo', 'Luogo'), tx('f_quando', 'Firmato il'),
+      { k: 'f_firma', l: 'Firma', t: 'firma' } ] } ] },
 ];
 
 export const CAMPI = SEZIONI.flatMap(s => s.gruppi.flatMap(g => g.campi.map(c => ({ ...c, sez: s.titolo, gruppo: g.titolo || '' }))))
@@ -102,6 +128,11 @@ export function pulisci(d) {
     else if (c.t === 'sn') { if (v === 'si' || v === 'no') out[k] = v; }
     else if (c.t === 'uno') { if (c.o.includes(v)) out[k] = v; }
     else if (c.t === 'date') { if (/^\d{4}-\d\d-\d\d$/.test(v)) out[k] = v; }
+    else if (c.t === 'note') {
+      const a = (Array.isArray(v) ? v : []).filter(n => typeof n?.t === 'string' && n.t).slice(0, 50)
+        .map(n => ({ t: n.t.slice(0, 500), e: ['ok', 'ko'].includes(n.e) ? n.e : '', n: typeof n.n === 'string' ? n.n.slice(0, 500) : '' }));
+      if (a.length) out[k] = a;
+    } else if (c.t === 'firma') { if (typeof v === 'string' && /^(M\d{1,3} \d{1,3}(L\d{1,3} \d{1,3})*)+$/.test(v) && v.length <= 12000) out[k] = v; }
     else if (typeof v === 'string' && v !== '') out[k] = v.slice(0, 5000);
   }
   return out;
@@ -111,9 +142,28 @@ export function testo(c, v) {
   if (v == null || v === '') return '';
   if (c.t === 'sn') return v === 'si' ? 'Sì' : 'No';
   if (c.t === 'piu') return v.join(', ');
+  if (c.t === 'note') return v.map(n => `${n.t}: ${esitoNota(n)}`).join('\n');
+  if (c.t === 'firma') return 'Presente';
   if (c.t === 'date') return v.split('-').reverse().join('/');
   return v;
 }
+
+export const esitoNota = n => (n.e === 'ok' ? 'a posto' : n.e === 'ko' ? 'non a posto' : 'da controllare') + (n.n ? ', ' + n.n : '');
+
+// Semaforo della pratica. L'esito della visita vale più di quello sulle integrazioni, tranne quando le chiede.
+export function semaforo(d) {
+  const e = ['Idoneo', 'Non idoneo'].includes(d.v_esito) ? d.v_esito
+    : d.n_esito === 'Non idoneo' || (d.v_esito === 'Integrazioni' && d.n_esito) ? d.n_esito
+    : d.v_esito === 'Integrazioni' || (d.n_dal && !d.n_esito) ? 'Integrazioni' : 'Aperta';
+  return { nome: e, colore: { Aperta: 'blu', Idoneo: 'verde', Integrazioni: 'giallo', 'Non idoneo': 'rosso' }[e], finale: e === 'Idoneo' || e === 'Non idoneo' };
+}
+export function piuGiorni(data, n) {
+  const [a, m, g] = data.split('-').map(Number);
+  return new Date(Date.UTC(a, m - 1, g + n)).toISOString().slice(0, 10);
+}
+// Le date delle integrazioni, finché manca la valutazione.
+export const scadenza = d => d.n_dal && !d.conclusa && semaforo(d).nome === 'Integrazioni'
+  ? { limite: piuGiorni(d.n_dal, LIMITE), avviso: piuGiorni(d.n_dal, PREAVVISO) } : null;
 
 export const intestazione = c => [c.sez, c.gruppo, c.eti || c.l].filter(Boolean).join(' - ');
 
