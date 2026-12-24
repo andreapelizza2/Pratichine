@@ -67,6 +67,11 @@ try {
   await attendi('il sito si apre nell’app', async () => await collega() && js(`return !!document.querySelector('h1') && !!self.PratichineApp`), 90);
   await pausa(1500); foto('1-elenco');
 
+  sh('uiautomator dump /sdcard/v.xml');
+  const [, alto, , basso] = sh('cat /sdcard/v.xml').match(/<node [^>]*class="android.webkit.WebView"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/).slice(1).map(Number);
+  const altezza = Number(sh('wm size').match(/x(\d+)/)[1]);
+  if (!(alto > 40 && basso < altezza && basso > altezza * 0.8)) throw new Error(`Il sito finisce sotto le barre di sistema: ${alto}-${basso} su ${altezza}`);
+
   await impegno('Visita di prova', 7);
   await attendi('l’app chiede il permesso per le notifiche', () => tocca(/permission_allow_button/));
   await attendi('il sito sa che le notifiche sono attive', () => js(`return document.body.innerText.includes('Le notifiche arrivano da questa app')`));
@@ -91,6 +96,20 @@ try {
   apri();
   await attendi('gli impegni ci sono ancora', async () => await collega() && js(`return document.body.innerText.length > 100`), 60);
   await js(`location.hash = 'area'`); await pausa(1000); foto('4-area');
+
+  // Con un blocco schermo sul telefono l'app deve restare coperta fino allo sblocco.
+  ws.close(); ws = null;
+  sh('locksettings set-pin 1234'); sh(`am force-stop ${APP}`); apri();
+  await attendi('l’app chiede impronta o PIN', () => { sh('uiautomator dump /sdcard/v.xml'); return /Sblocca Pratichine/.test(sh('cat /sdcard/v.xml')); });
+  await pausa(1500); foto('5-blocco');
+  await collega().catch(() => {});
+  if (ws?.readyState === 1 && await js(`return location.href`).catch(() => '') === 'http://localhost:8000/') throw new Error('Il sito si è caricato prima dello sblocco');
+  sh('input text 1234'); sh('input keyevent ENTER');
+  await attendi('con il PIN giusto l’app si apre', async () => await collega() && js(`return !!document.querySelector('h1') && document.visibilityState === 'visible'`));
+  await js(`location.hash = 'area'`);
+  await attendi('l’area personale mostra il blocco attivo', () => js(`return document.getElementById('blocco')?.innerText.includes('chiede l’impronta')`));
+  await js(`[...document.querySelectorAll('#blocco button')][0].click()`);
+  await attendi('si può spegnere', () => js(`return document.getElementById('blocco').innerText.includes('senza chiedere')`));
   console.log('Tutto a posto.');
 } finally {
   writeFileSync(`${ESITO}/logcat.txt`, adb('logcat', '-d', '-t', '3000'));

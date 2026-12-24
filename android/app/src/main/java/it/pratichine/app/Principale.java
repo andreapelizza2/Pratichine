@@ -24,6 +24,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
 import androidx.webkit.JavaScriptReplyProxy;
@@ -47,7 +48,8 @@ public final class Principale extends Activity {
     private byte[] daSalvare;
     private ValueCallback<Uri[]> sceltaFile;
     private GeolocationPermissions.Callback posizione;
-    private String origine;
+    private String origine, daAprire;
+    private Blocco blocco;
 
     @Override
     protected void onCreate(Bundle stato) {
@@ -76,7 +78,14 @@ public final class Principale extends Activity {
         }
         String dove = destinazione(getIntent());
         if (dove == null && stato != null) dove = stato.getString("dove");
-        web.loadUrl(dove == null ? SITO : dove);
+        // A blocco chiuso il sito si carica solo dopo lo sblocco.
+        daAprire = dove == null ? SITO : dove;
+        if (!blocco.chiuso()) carica();
+    }
+
+    private void carica() {
+        if (daAprire != null) web.loadUrl(daAprire);
+        daAprire = null;
     }
 
     // Da Android 15 l'app disegna anche sotto le barre di sistema: qui si lascia il posto.
@@ -95,7 +104,10 @@ public final class Principale extends Activity {
             barra.requestLayout();
             return WindowInsets.CONSUMED;
         });
-        setContentView(tutto);
+        FrameLayout base = new FrameLayout(this);
+        base.addView(tutto);
+        blocco = new Blocco(this, base, tutto, this::carica);
+        setContentView(base);
     }
 
     /* ---------- messaggi dal sito ---------- */
@@ -106,6 +118,7 @@ public final class Principale extends Activity {
                 if (m.getJSONArray("lista").length() > 0 && !Avvisi.permessi(this) && !Avvisi.memoria(this).getBoolean("chiesto", false)) chiediNotifiche();
                 mandaStato();
                 break;
+            case "blocco": blocco.imposta(m.getBoolean("attivo")); mandaStato(); break;
             case "permesso": chiediNotifiche(); break;
             case "prova":
                 Avvisi.mostra(this, "prova", "Pratichine", "Le notifiche funzionano: gli avvisi degli impegni arriveranno così.", "calendario");
@@ -129,13 +142,18 @@ public final class Principale extends Activity {
         }
     }
 
-    private void manda(String tipo, String chiave, Object valore) {
+    private void manda(String tipo, Object... coppie) {
         if (pagina == null) return;
-        try { pagina.postMessage(new JSONObject().put("tipo", tipo).put(chiave, valore).toString()); }
-        catch (JSONException e) { throw new IllegalStateException(e); }
+        try {
+            JSONObject m = new JSONObject().put("tipo", tipo);
+            for (int i = 0; i < coppie.length; i += 2) m.put((String) coppie[i], coppie[i + 1]);
+            pagina.postMessage(m.toString());
+        } catch (JSONException e) { throw new IllegalStateException(e); }
     }
 
-    private void mandaStato() { manda("stato", "notifiche", Avvisi.permessi(this)); }
+    private void mandaStato() {
+        manda("stato", "notifiche", Avvisi.permessi(this), "blocco", !blocco.possibile() ? "assente" : blocco.attivo() ? "attivo" : "spento");
+    }
 
     private void chiediNotifiche() {
         boolean gia = Avvisi.memoria(this).getBoolean("chiesto", false);
@@ -181,7 +199,9 @@ public final class Principale extends Activity {
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         String dove = destinazione(i);
-        if (dove != null) web.loadUrl(dove);
+        if (dove == null) return;
+        daAprire = dove;
+        if (!blocco.chiuso()) carica();
     }
 
     @Override
@@ -192,8 +212,15 @@ public final class Principale extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        blocco.esce();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        blocco.torna();
         mandaStato(); // il permesso può essere cambiato nelle impostazioni
     }
 
@@ -206,6 +233,7 @@ public final class Principale extends Activity {
     @Override
     @SuppressWarnings("deprecation") // il gesto "indietro" nuovo è disattivato nel manifest
     public void onBackPressed() {
+        if (blocco.chiuso()) { super.onBackPressed(); return; }
         web.evaluateJavascript("(()=>{const d=document.querySelector('dialog[open]');if(d)d.close('');return !!d})()", chiuso -> {
             if ("true".equals(chiuso)) return;
             if (web.canGoBack()) web.goBack(); else super.onBackPressed();
@@ -244,6 +272,7 @@ public final class Principale extends Activity {
     @Override
     protected void onActivityResult(int codice, int esito, Intent dati) {
         super.onActivityResult(codice, esito, dati);
+        if (codice == Blocco.PIN) { blocco.pin(esito == RESULT_OK); return; }
         Uri u = esito == RESULT_OK && dati != null ? dati.getData() : null;
         if (codice == SCEGLI && sceltaFile != null) {
             sceltaFile.onReceiveValue(u == null ? null : new Uri[] { u });

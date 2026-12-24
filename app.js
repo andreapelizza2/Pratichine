@@ -156,7 +156,7 @@ function stato() { document.querySelectorAll('.stato').forEach(e => { e.textCont
 
 /* ---------- notifiche dell'app Android ---------- */
 // L'app riceve l'elenco completo a ogni modifica e tiene lei le sveglie, anche da chiusa.
-let attesaAvvisi = null, permesso = true;
+let attesaAvvisi = null, permesso = true, blocco = '';
 function mandaAvvisi() {
   clearTimeout(attesaAvvisi); attesaAvvisi = null;
   const lista = st.impegni().flatMap(i => {
@@ -173,11 +173,20 @@ if (ponte.app) {
   st.osserva(() => { clearTimeout(attesaAvvisi); attesaAvvisi = setTimeout(mandaAvvisi, 300); });
   document.addEventListener('visibilitychange', () => document.hidden && attesaAvvisi && mandaAvvisi());
   ponte.ascolta('stato', m => {
-    if (permesso === m.notifiche) return;
-    permesso = m.notifiche;
-    if (rotta() === 'calendario') disegnaCalendario(); else if ($('impegni')) impegniPratica();
+    if (permesso === m.notifiche && blocco === m.blocco) return;
+    permesso = m.notifiche; blocco = m.blocco;
+    if (rotta() === 'calendario') disegnaCalendario(); else if ($('blocco')) $('blocco').replaceWith(bloccoApp()); else if ($('impegni')) impegniPratica();
   });
   ponte.ascolta('messaggio', m => avviso(m.testo));
+}
+
+// L'app chiede l'impronta quando si apre. Le app della versione 1.0 non hanno questa funzione.
+function bloccoApp() {
+  const box = h('div', { id: 'blocco', hidden: !blocco }, h('h2', null, 'Impronta'));
+  if (blocco === 'assente') box.append(h('p', null, 'Per proteggere l’app imposta prima un’impronta o un PIN nelle impostazioni del telefono.'));
+  else box.append(h('p', null, blocco === 'attivo' ? 'All’apertura l’app chiede l’impronta, il volto o il PIN del telefono.' : 'L’app si apre senza chiedere l’impronta.'),
+    bott(blocco === 'attivo' ? 'Non chiedere più' : 'Chiedi l’impronta', () => ponte.manda('blocco', { attivo: blocco !== 'attivo' })));
+  return box;
 }
 
 /* ---------- dati derivati ---------- */
@@ -519,6 +528,7 @@ function disegnaArea() {
       : [h('p', null, 'L’accesso con Google non è ancora attivo. Per ora le pratiche restano solo su questo dispositivo.')];
   vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Area personale'), h('div', { class: 'area' },
     h('div', null, h('h2', null, 'Account'), accesso),
+    ponte.app && bloccoApp() || '',
     h('div', null, h('h2', null, 'Installa l’app'), installata ? h('p', null, 'L’app è già installata su questo dispositivo.')
       : invito ? [h('p', null, 'Aggiungi Pratichine alle app del dispositivo. Funziona anche senza connessione.'), bott('Installa', async () => { const i = invito; invito = null; await i.prompt(); disegna(); }, 'primo')]
       : h('p', null, 'In Chrome apri il menu e scegli “Installa app” o “Aggiungi a schermata Home”. Su iPhone, in Safari, usa Condividi e poi “Aggiungi alla schermata Home”.')),
