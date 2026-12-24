@@ -1,6 +1,8 @@
 // Valori da incollare una volta sola: vedi README.md, "Collegare il sito".
 // Non sono password: possono stare in un repository pubblico.
 // Finché mancano chiave e script il sito funziona, ma salva solo su questo dispositivo.
-export const FIREBASE_API_KEY = '';
-export const SCRIPT_URL = '';
-export const GOOGLE_CLIENT_ID = '200230532958-79hn0ncbog798i0uft8iccnbjde7g6lr.apps.googleusercontent.com';
+export const FIREBASE_API_KEY = 'AIzaSyCg9DHI-6fY8TWaClJ1iMoeMbBYh4-0RzM';
+export const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycby95dcsqo81v4JQ-wh5Dh70D40SXfrl1NRzl-pYisGa1uIwwkHz-SmJvgoyHHrpVkMMYQ/exec';
+// Vuoto: niente pulsante Google. Da riempire dopo aver attivato il provider Google in Firebase, con
+// 200230532958-79hn0ncbog798i0uft8iccnbjde7g6lr.apps.googleusercontent.com
+export const GOOGLE_CLIENT_ID = '';

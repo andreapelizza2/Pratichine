@@ -97,6 +97,7 @@ export function esci() {
 }
 
 /* ---------- pulsante Google ---------- */
+export const conGoogle = !!GOOGLE_CLIENT_ID;
 let libreria;
 const prepara = ricevi => libreria ??= new Promise((ok, ko) => {
   const s = document.createElement('script');

@@ -614,8 +614,8 @@ function modulo(email = '') {
         const m = mail.value.trim();
         if (!m) { errore.textContent = 'Scrivi prima la tua email qui sopra.'; return mail.focus(); }
         prova(async () => { await ac.dimenticata(m); avviso('Se l’email è registrata, riceverai un link per scegliere una nuova password.'); });
-      } }, 'Password dimenticata?')), h('p', { class: 'muto' }, 'Oppure'), google);
-    ac.pulsanteGoogle(google, self.pratichineGoogle);
+      } }, 'Password dimenticata?')), ac.conGoogle && h('p', { class: 'muto' }, 'Oppure'), ac.conGoogle && google);
+    if (ac.conGoogle) ac.pulsanteGoogle(google, self.pratichineGoogle);
   };
   mostraModulo();
   return box;
