@@ -65,8 +65,14 @@ export const SEZIONI = [
 
   { id: 'sopralluogo', passo: 2, titolo: 'Sopralluogo', gruppi: [
     { titolo: 'Note rosse da controllare sul posto', su: 'verifica', campi: [] },
+    { titolo: 'Dichiarazioni non ancora verificate', su: 'verificare', campi: [] },
     { titolo: 'Posizione del bombolone', su: 'convalida', campi: [ // si riempiono con il GPS, da app.js
       tx('s_pos', 'Posizione rilevata sul posto'), tx('s_pos_quando', 'Convalidata il'), { k: 's_pos_prec', l: 'Precisione (m)', t: 'num' } ] },
+    { titolo: 'Planimetria e autocisterna', righe: true, campi: [
+      sn('s_planimetria', 'I luoghi corrispondono alla planimetria'), sn('s_autocisterna', 'L’autocisterna può stare dove è disegnata') ] },
+    { campi: [
+      { k: 's_auto_serb', l: 'Autocisterna - serbatoio (m)', t: 'num', w: 2 }, { k: 's_auto_fabb', l: 'Autocisterna - fabbricati (m)', t: 'num', w: 2 },
+      { k: 's_auto_note', l: 'Differenze rispetto alla planimetria', t: 'area', w: 4 } ] },
     { titolo: 'Copritorrino', campi: [
       { k: 's_copritorrino', l: 'Materiale', t: 'uno', o: ['Metallo', 'Plastica', 'Cemento'], w: 4 } ] },
     { titolo: 'Attorno al deposito', righe: true, campi: [
@@ -74,9 +80,10 @@ export const SEZIONI = [
       sn('s_coperchio', 'Coperchio in plastica del serbatoio'), sn('s_fioriere', 'Fioriere / cordoli'), sn('s_alberi', 'Alberi'),
       sn('s_estintori', 'Estintori') ] },
     { campi: [
-      tx('s_estintori_note', 'Note estintori', { w: 3 }), { k: 's_recinzione', l: 'Altezza recinzione (m)', t: 'num' },
+      { k: 's_est_n', l: 'Quanti estintori', t: 'num' }, tx('s_estintori_note', 'Tipo e scadenza estintori', { w: 2 }), { k: 's_recinzione', l: 'Altezza recinzione (m)', t: 'num' },
       { k: 's_cartelli', l: 'Cartelli', t: 'piu', o: ['Usurati', 'Non presenti', 'Mancano scritte'], w: 4 },
-      { k: 's_note', l: 'Note al sopralluogo', t: 'area', w: 4 } ] } ] },
+      { k: 's_note', l: 'Note al sopralluogo', t: 'area', w: 4 } ] },
+    { titolo: 'Regola tecnica', su: 'regola', campi: [] } ] },
 
   { id: 'interna', passo: 2, titolo: 'Parte interna', gruppi: [
     { titolo: 'Al controllo vengono esposte le dichiarazioni 37/2008?', evid: true, righe: true, campi: [
@@ -180,7 +187,7 @@ export function richieste(d, anno = new Date().getFullYear()) {
 }
 
 // Impegni: visite, scadenze e promemoria, legati a una pratica oppure no.
-export const SUGGERITI = ['Visita', 'Integrazioni da ricevere', 'Controllo documenti', 'Collaudo decennale serbatoio', 'Telefonare al proprietario'];
+export const SUGGERITI = ['Integrazioni da ricevere', 'Controllo documenti', 'Collaudo decennale serbatoio', 'Telefonare al proprietario'];
 export const MAX_AVVISO = 40320; // 4 settimane
 export function pulisciImpegno(d) {
   const t = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', out = {};
@@ -191,6 +198,7 @@ export function pulisciImpegno(d) {
   out.pratica = /^[\w-]{8,64}$/.test(d?.pratica) ? d.pratica : '';
   out.avvisi = [...new Set((Array.isArray(d?.avvisi) ? d.avvisi : []).filter(m => Number.isInteger(m) && m >= 5 && m <= MAX_AVVISO))].sort((x, y) => x - y).slice(0, 5);
   out.fatto = d?.fatto === true;
+  if (d?.visita === true && out.pratica) out.visita = true; // sopralluogo programmato: entra nel giro del giorno
   return out;
 }
 // I 106 Comandi, come in FireOps (db/comandi.json).
@@ -217,7 +225,8 @@ export const QUALIFICHE = [
 export const TURNI = ['A', 'B', 'C', 'D', 'G'];
 export const pulisciProfilo = d => {
   const turno = TURNI.includes(d?.turno) ? d.turno : '';
-  return { turno, salto: turno && turno !== 'G' && /^[1-8]$/.test(d?.salto) ? d.salto : '',
+  const sede = typeof d?.sede === 'string' ? d.sede.slice(0, 100) : '', punto = /^-?\d{1,2}\.\d+, -?\d{1,3}\.\d+$/.test(d?.sede_punto) ? d.sede_punto : '';
+  return { sede, sede_punto: punto, turno, salto: turno && turno !== 'G' && /^[1-8]$/.test(d?.salto) ? d.salto : '',
     comando: COMANDI.includes(d?.comando) ? d.comando : '', qualifica: QUALIFICHE.some(([, q]) => q.includes(d?.qualifica)) ? d.qualifica : '' };
 };
 export function avviso(m) {

@@ -15,7 +15,7 @@ export function dimentica(sub) { try { localStorage.removeItem('pr-visto-' + sub
 const diImpegno = i => pratiche.get(i.d.pratica)?.d || {};
 function mostra(p) {
   if (p.eliminata) return {};
-  if (p.tipo === 'profilo') return { Turno: p.d.turno === 'G' ? 'Giornaliero' : p.d.turno, Salto: p.d.salto, Comando: p.d.comando, Qualifica: p.d.qualifica };
+  if (p.tipo === 'profilo') return { Turno: p.d.turno === 'G' ? 'Giornaliero' : p.d.turno, Salto: p.d.salto, Comando: p.d.comando, Qualifica: p.d.qualifica, Sede: p.d.sede, 'Coordinate sede': p.d.sede_punto };
   if (p.tipo !== 'impegno') return { ...Object.fromEntries(CAMPI.map(c => [intestazione(c), testo(c, p.d[c.k])])),
     Stato: semaforo(p.d).nome, 'Scadenza integrazioni': (scadenza(p.d)?.limite || '').split('-').reverse().join('/') };
   const d = p.d, q = diImpegno(p);

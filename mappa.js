@@ -35,11 +35,11 @@ export async function scegli({ dialogo, h, bott, avviso, titolo, punto, vicino }
   const scrivi = () => {
     const c = segno?.getLatLng();
     usa.disabled = !c;
-    dove.textContent = c ? `Punto scelto: ${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}` : 'Tocca la mappa sul punto dell’impianto.';
+    dove.textContent = c ? `Punto scelto: ${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}` : 'Tocca la mappa sul punto giusto.';
   };
   const metti = c => {
     if (segno) segno.setLatLng(c);
-    else segno = L.marker(c, { draggable: true, autoPan: true, alt: 'Punto dell’impianto', icon: L.divIcon({ className: 'segno', iconSize: [30, 30], iconAnchor: [15, 37] }) })
+    else segno = L.marker(c, { draggable: true, autoPan: true, alt: 'Punto scelto', icon: L.divIcon({ className: 'segno', iconSize: [30, 30], iconAnchor: [15, 37] }) })
       .on('dragend', scrivi).addTo(mappa);
     scrivi();
   };

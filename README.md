@@ -77,6 +77,8 @@ La cartella `android/` contiene un'app che apre questo sito e mostra gli avvisi 
 | `mappa.js`, `leaflet/` | Scelta del punto sulla mappa, con [Leaflet](https://leafletjs.com) 1.9.4 (licenza BSD). Le immagini arrivano da OpenStreetMap ed Esri, che vedono la zona guardata ma non la pratica |
 | `riepilogo.js`, `jspdf/` | Riepilogo in PDF della pratica, creato sul dispositivo con [jsPDF](https://github.com/parallax/jsPDF) 4.2.1 (licenza MIT) |
 | `tema.js` | Tema chiaro, scuro o come il dispositivo |
+| `giro.js` | Giro dei sopralluoghi: ordine più corto e giorni consigliati. Le distanze arrivano da [OSRM](https://project-osrm.org), a cui si inviano solo coordinate arrotondate a circa 100 m |
+| `regola.js` | Promemoria del DM 14 maggio 2004 per la capacità del deposito |
 | `accesso.js`, `blocco.js` | Accesso con Firebase e blocco con impronta |
 | `foglio.js`, `google/Codice.gs` | Sincronizzazione con il foglio |
 | `ponte.js`, `android/` | App Android |
