@@ -67,7 +67,7 @@ try {
   await attendi('il sito si apre nell’app', async () => await collega() && js(`return !!document.querySelector('h1') && !!self.PratichineApp`), 90);
   await pausa(1500); foto('1-elenco');
 
-  sh('uiautomator dump /sdcard/v.xml');
+  await attendi('lo schermo si può leggere', () => sh('uiautomator dump /sdcard/v.xml') && /android.webkit.WebView/.test(sh('cat /sdcard/v.xml')));
   const [, alto, , basso] = sh('cat /sdcard/v.xml').match(/<node [^>]*class="android.webkit.WebView"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/).slice(1).map(Number);
   const altezza = Number(sh('wm size').match(/x(\d+)/)[1]);
   if (!(alto > 40 && basso < altezza && basso > altezza * 0.8)) throw new Error(`Il sito finisce sotto le barre di sistema: ${alto}-${basso} su ${altezza}`);
@@ -80,8 +80,9 @@ try {
   await attendi('la sveglia è esatta', () => new RegExp(`RTC_WAKEUP[^]{0,200}${APP}[^]{0,600}exactAllowReason=(permission|policy)`).test(sh('dumpsys alarm')), 5);
 
   ws.close(); ws = null;
-  sh('input keyevent HOME'); await pausa(2000); sh(`am kill ${APP}`);
-  await attendi('l’app è chiusa', () => { try { return !sh(`pidof ${APP}`).trim(); } catch { return true; } }, 15);
+  sh('input keyevent HOME');
+  // Android rifiuta "am kill" finché l'app è appena passata in secondo piano: si insiste.
+  await attendi('l’app è chiusa', () => { sh(`am kill ${APP}`); return !sh(`pidof ${APP} || true`).trim(); }, 60);
   if (notifiche().includes('Visita di prova')) throw new Error('Notifica arrivata troppo presto');
   await attendi('la notifica arriva ad app chiusa', () => notifiche().includes('Visita di prova'), 200);
   sh('cmd statusbar expand-notifications'); await pausa(2000); foto('3-notifica');
