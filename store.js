@@ -1,5 +1,5 @@
 // Pratiche salvate sul dispositivo (IndexedDB), separate per account.
-import { pulisci, pulisciImpegno } from './schema.js';
+import { pulisci, pulisciImpegno, pulisciProfilo } from './schema.js';
 
 export const OSPITE = 'ospite';
 let db = null, conto = OSPITE;
@@ -49,6 +49,10 @@ export async function svuota(c) {
 }
 
 export const nuovoImpegno = d => ({ ...nuova(), tipo: 'impegno', d: pulisciImpegno(d) });
+// Turno e salto della persona: una sola voce per account, con lo stesso id su ogni dispositivo.
+const PROFILO = 'profilo-personale';
+export const profilo = () => pulisciProfilo(pratiche.get(PROFILO)?.d);
+export const salvaProfilo = d => scrivi(tocca({ ...(pratiche.get(PROFILO) || nuova()), id: PROFILO, tipo: 'profilo', d: pulisciProfilo(d) }));
 export const nuova = () => ({ id: crypto.randomUUID(), creata: Date.now(), agg: 0, sinc: 0, d: {} });
 export const tocca = p => { p.agg = Math.max(Date.now(), p.agg + 1); return p; };
 export const vive = () => [...pratiche.values()].filter(p => !p.eliminata && !p.tipo);
@@ -60,12 +64,13 @@ export const daSincronizzare = () => [...pratiche.values()].filter(p => p.agg !=
 export const pulita = ({ sinc, ...p }) => p;
 export const esporta = () => ({ formato: 'pratichine', versione: 1, pratiche: [...pratiche.values()].map(pulita) });
 
+const PULIZIA = { __proto__: null, impegno: pulisciImpegno, profilo: pulisciProfilo };
 export function valida(j) {
   if (j?.formato !== 'pratichine' || !Array.isArray(j.pratiche)) throw new Error('Il file non è un archivio di Pratichine.');
   return j.pratiche.filter(p => p && /^[\w-]{8,64}$/.test(p.id) && Number.isFinite(p.agg)).map(p => ({
     id: p.id, creata: Number(p.creata) || p.agg, agg: p.agg, sinc: 0,
-    ...(p.tipo === 'impegno' ? { tipo: 'impegno' } : {}), ...(p.eliminata ? { eliminata: true } : {}),
-    d: p.eliminata ? {} : p.tipo === 'impegno' ? pulisciImpegno(p.d) : pulisci(p.d) }));
+    ...(PULIZIA[p.tipo] ? { tipo: p.tipo } : {}), ...(p.eliminata ? { eliminata: true } : {}),
+    d: p.eliminata ? {} : (PULIZIA[p.tipo] || pulisci)(p.d) }));
 }
 
 // Per ogni pratica vince la modifica più recente. Ritorna quante sono cambiate qui.

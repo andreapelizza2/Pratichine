@@ -19,7 +19,7 @@ Si fa una volta sola, con l'account Google che gestirà il sito e il foglio.
 
 1. Nel foglio Google apri **Estensioni > Apps Script**.
 2. Sostituisci tutto con il contenuto di [`google/Codice.gs`](google/Codice.gs), metti la `apiKey` al posto di `INCOLLA_QUI_LA_CHIAVE_FIREBASE` e salva.
-3. Scegli la funzione `prepara` e premi **Esegui**. Google chiede le autorizzazioni e può avvisare che l'app non è verificata, perché lo script è personale: "Avanzate", poi continua. Nel foglio compaiono le schede **Pratiche**, **Impegni** e **Utenti**.
+3. Scegli la funzione `prepara` e premi **Esegui**. Google chiede le autorizzazioni e può avvisare che l'app non è verificata, perché lo script è personale: "Avanzate", poi continua. Nel foglio compaiono le schede **Pratiche**, **Impegni**, **Turni** e **Utenti**.
 4. **Esegui il deployment > Nuovo deployment > App web**. Esegui come: **Me**. Chi ha accesso: **Chiunque**. Copia l'indirizzo che finisce con `/exec`.
 
 "Chiunque" vuol dire che lo script riceve le richieste del sito. Risponde solo a chi è entrato, ha confermato l'email ed è abilitato nella scheda **Utenti**, e dà a ciascuno solo le proprie pratiche.
@@ -48,9 +48,11 @@ Se in futuro cambia `Codice.gs`, incolla la versione nuova e poi **Gestisci depl
 
 ## Calendario e notifiche
 
-Gli impegni (visite, scadenze, promemoria) si programmano dal calendario del sito o dalla pratica, per qualsiasi data e anche senza una pratica. Ognuno ha le sue notifiche, fino a 5, da 5 minuti a 4 settimane prima. Senza ora, l'impegno vale per le 9:00.
+Gli impegni (visite, scadenze, promemoria) si programmano dal calendario dell'area personale o dalla pratica, per qualsiasi data e anche senza una pratica. Ognuno ha le sue notifiche, fino a 5, da 5 minuti a 4 settimane prima. Senza ora, l'impegno vale per le 9:00.
 
-Stanno nella scheda **Impegni** del foglio. Le notifiche le mostra l'app Android; dal sito si vede il calendario, senza avvisi.
+Ognuno sceglie il proprio turno e il proprio salto, che restano nella scheda **Turni** del foglio: il calendario mostra i giorni di servizio, le notti e i salti. Il calcolo è in `turni.js`, per qualsiasi anno.
+
+Gli impegni stanno nella scheda **Impegni**. Le notifiche le mostra l'app Android; dal sito si vede il calendario, senza avvisi.
 
 ## App Android
 
@@ -68,6 +70,7 @@ La cartella `android/` contiene un'app che apre questo sito e mostra gli avvisi 
 | `schema.js` | Voci della scheda. Per aggiungerne una basta una riga qui: la colonna nel foglio si crea da sola |
 | `app.js`, `style.css` | Pagine e aspetto |
 | `store.js` | Archivio sul dispositivo |
+| `turni.js` | Turni e salti dei Vigili del Fuoco |
 | `accesso.js`, `blocco.js` | Accesso con Firebase e blocco con impronta |
 | `foglio.js`, `google/Codice.gs` | Sincronizzazione con il foglio |
 | `ponte.js`, `android/` | App Android |
