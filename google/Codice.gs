@@ -20,6 +20,7 @@ const VISIBILI = ['Account', 'Ultima modifica'];
 
 /** Da eseguire una volta a mano: crea le schede e chiede le autorizzazioni. */
 function prepara() {
+  ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL); // chiede subito tutti i permessi, anche quello di inviare email
   const f = SpreadsheetApp.getActiveSpreadsheet();
   const io = Session.getEffectiveUser().getEmail().toLowerCase();
   let u = f.getSheetByName('Utenti');
