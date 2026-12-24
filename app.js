@@ -371,13 +371,11 @@ const descriviTurno = s => !s ? 'Libero dal servizio' : s.salto ? `Salto turno: 
 const scelta = (id, eti, val, voci, su, spento) => h('div', { class: 'campo' }, h('label', { for: id }, eti),
   h('select', { id, disabled: spento, onchange: e => su(e.target.value) }, voci.map(([v, t]) => Array.isArray(t)
     ? h('optgroup', { label: v }, t.map(x => h('option', { value: x, selected: x === val }, x))) : h('option', { value: v, selected: v === val }, t))));
-function sceltaTurno() {
-  const p = st.profilo(), voce = scelta;
-  const cambia = async d => { await st.salvaProfilo({ ...p, ...d }); inviaTraPoco(); disegnaCalendario(); $(d.turno === undefined ? 't-salto' : 't-turno').focus(); };
-  return h('div', { class: 'turno' },
-    voce('t-turno', 'Il tuo turno', p.turno, [['', 'Da scegliere'], ...['A', 'B', 'C', 'D'].map(x => [x, 'Turno ' + x]), ['G', 'Giornaliero, lun-ven']], v => cambia({ turno: v })),
-    voce('t-salto', 'Il tuo salto', p.salto, [['', p.turno === 'G' ? 'Non previsto' : 'Da scegliere'], ...[1, 2, 3, 4, 5, 6, 7, 8].map(x => [String(x), p.turno && p.turno !== 'G' ? p.turno + x : String(x)])], v => cambia({ salto: v }), !p.turno || p.turno === 'G'),
-    h('p', { class: 'muto' }, p.turno ? 'I turni si vedono qui sotto, insieme ai tuoi impegni.' : 'Scegli turno e salto per vederli nel calendario.'));
+// Il calendario usa turno e salto del profilo, che si scelgono in "Account e dati".
+function rigaTurno() {
+  const { turno, salto } = st.profilo();
+  return h('p', { class: 'turno' }, turno === 'G' ? 'Giornaliero, lun-ven. ' : turno ? `Turno ${turno}${salto ? `, salto ${turno}${salto}` : ', salto da scegliere'}. ` : 'Scegli turno e salto per vederli nel calendario. ',
+    h('a', { href: '#area' }, turno ? 'Cambia nel profilo' : 'Vai al profilo'));
 }
 function disegnaCalendario() {
   const g = oggi(), ev = st.impegni();
@@ -394,7 +392,7 @@ function disegnaCalendario() {
       h('b', null, String(n)), s && h('span', { class: 'serv' }, nomeTurno(s)), qui.slice(0, 2).map(e => h('span', { class: 'ev' + (e.d.fatto ? '' : daChiudere(e) ? ' tardi' : ' attivo') }, (e.d.ora ? e.d.ora + ' ' : '') + e.d.cosa)), qui.length > 2 && h('span', { class: 'ev' }, '+' + (qui.length - 2)));
   });
   const lista = giorno ? ev.filter(e => e.d.data === giorno) : ev.filter(e => !e.d.fatto);
-  vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Area personale'), parti('calendario'), sceltaTurno(), h('div', { class: 'mese' },
+  vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Area personale'), parti('calendario'), rigaTurno(), h('div', { class: 'mese' },
     bott('Mese prima', sposta(-1)), h('h2', null, aParole(mese + '-01', { month: 'long', year: 'numeric' })), bott('Mese dopo', sposta(1))),
     h('div', { class: 'giorni' }, ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'].map(x => h('span', { class: 'muto' }, x)), celle),
     h('h2', null, giorno ? aParole(giorno, { weekday: 'long', day: 'numeric', month: 'long' }) : 'In programma'),
@@ -540,12 +538,16 @@ async function importa(e) {
 let invito = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); invito = e; if (rotta() === 'area') disegna(); });
 addEventListener('appinstalled', () => { invito = null; if (rotta() === 'area') disegna(); });
-// Comando e qualifica della persona, salvati appena si scelgono.
+// Il profilo della persona: comando, qualifica, turno e salto, salvati appena si scelgono.
 function sceltaServizio() {
-  const p = st.profilo(), salva = async d => { await st.salvaProfilo({ ...st.profilo(), ...d }); inviaTraPoco(); };
-  return h('div', null, h('h2', null, 'Servizio'), h('div', { class: 'servizio' },
+  const p = st.profilo(), conSalto = !!p.turno && p.turno !== 'G';
+  const salva = async d => { await st.salvaProfilo({ ...st.profilo(), ...d }); inviaTraPoco(); };
+  const cambiaTurno = async v => { await salva({ turno: v }); $('profilo')?.replaceWith(sceltaServizio()); $('t-turno')?.focus(); };
+  return h('div', { id: 'profilo' }, h('h2', null, 'Profilo'), h('div', { class: 'servizio' },
     scelta('t-comando', 'Comando di appartenenza', p.comando, [['', 'Da scegliere'], ...COMANDI.map(c => [c, c])], v => salva({ comando: v })),
-    scelta('t-qualifica', 'Qualifica', p.qualifica, [['', 'Da scegliere'], ...QUALIFICHE], v => salva({ qualifica: v }))));
+    scelta('t-qualifica', 'Qualifica', p.qualifica, [['', 'Da scegliere'], ...QUALIFICHE], v => salva({ qualifica: v })),
+    scelta('t-turno', 'Turno', p.turno, [['', 'Da scegliere'], ...['A', 'B', 'C', 'D'].map(x => [x, 'Turno ' + x]), ['G', 'Giornaliero, lun-ven']], cambiaTurno),
+    scelta('t-salto', 'Salto', p.salto, [['', p.turno === 'G' ? 'Non previsto' : 'Da scegliere'], ...[1, 2, 3, 4, 5, 6, 7, 8].map(x => [String(x), conSalto ? p.turno + x : String(x)])], v => salva({ salto: v }), !conSalto)));
 }
 // Con l'accesso configurato, senza account si vede solo questa pagina. L'indirizzo aperto resta e si riprende dopo l'accesso.
 const serveAccesso = () => fg.configurato && !conto && !cornice;

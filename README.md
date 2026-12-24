@@ -52,7 +52,7 @@ Finché `config.js` è vuoto il sito funziona senza account, sul solo dispositiv
 
 Gli impegni (visite, scadenze, promemoria) si programmano dal calendario dell'area personale o dalla pratica, per qualsiasi data e anche senza una pratica. Ognuno ha le sue notifiche, fino a 5, da 5 minuti a 4 settimane prima. Senza ora, l'impegno vale per le 9:00.
 
-Ognuno sceglie il proprio turno e il proprio salto, che restano nella scheda **Turni** del foglio: il calendario mostra i giorni di servizio, le notti e i salti. Il calcolo è in `turni.js`, per qualsiasi anno. Nella stessa scheda finiscono il **Comando** e la **Qualifica**, scelti in "Account e dati"; gli elenchi sono in `schema.js`.
+Ognuno ha un profilo in "Account e dati": **Comando**, **Qualifica**, **Turno** e **Salto**. Restano nella scheda **Turni** del foglio. Il calendario usa turno e salto per mostrare giorni di servizio, notti e salti: il calcolo è in `turni.js`, per qualsiasi anno. Gli elenchi di Comandi e qualifiche sono in `schema.js`.
 
 Gli impegni stanno nella scheda **Impegni**. Le notifiche le mostra l'app Android; dal sito si vede il calendario, senza avvisi.
 

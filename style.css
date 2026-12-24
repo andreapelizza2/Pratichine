@@ -135,10 +135,10 @@ form .manca{margin:12px 0 0}
 .bloccato nav{display:none}.chiuso h1{margin:18px 0 8px}.chiuso .modulo{margin-top:28px}
 
 .parti{border-bottom:1px solid var(--riga);margin:12px 0 22px}
-.turno{display:grid;grid-template-columns:repeat(2,minmax(0,200px)) minmax(0,1fr);gap:10px 16px;align-items:end}.turno p{margin:0 0 10px}
+.turno{margin:0 0 18px}
 .serv{font-size:13px;line-height:1.25;font-weight:600}
 .giorni .giorno{background:light-dark(#ffe9a8,#5a4300)}.giorni .notte{background:light-dark(#cfdcf7,#23345c)}
 .giorni .salto{background:light-dark(#ffc2ef,#6d1f58)}
-@media(max-width:760px){.turno{grid-template-columns:repeat(2,minmax(0,1fr))}.turno p{grid-column:1/-1;margin:0}
+@media(max-width:760px){
   .giorni button{min-height:60px;padding:4px 1px;gap:2px}.serv{font-size:0}.serv::first-letter{font-size:13px}.serv{display:block}}
-.servizio{max-width:420px}.servizio .campo{margin-bottom:14px}
+.servizio{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px;max-width:420px}.servizio .campo{margin:0}.servizio .campo:nth-child(-n+2){grid-column:1/-1}
