@@ -187,3 +187,4 @@ dialog.conmappa{width:min(860px,calc(100vw - 16px));max-width:none;padding:16px;
 ol.tappe li:not(.sede)::before{counter-increment:tappa;content:counter(tappa);display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--rosso);color:#fff;font-weight:600;flex:none}
 #sede h3{margin:22px 0 4px}#sede .servizio{margin-top:12px}#t-punto{margin:12px 0 8px}
 summary{cursor:pointer;font-weight:500;padding:10px 0}#limiti dl{margin:0 0 12px}#limiti dl div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px;padding:8px 0;border-bottom:1px solid var(--riga)}#limiti dd{margin:0;font-weight:600}
+.bozza{border:2px dashed var(--fuoco);border-radius:6px;padding:10px 14px;margin:0}

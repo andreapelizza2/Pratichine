@@ -1,4 +1,4 @@
-import { SEZIONI, SOGGETTI, CAMPI, DOCUMENTI, testo, intestazione, richieste, avviso as quando, nome as nomeDi, luogo as luogoDi, SUGGERITI, MAX_AVVISO, COMANDI, QUALIFICHE,
+import { SOGGETTI, CAMPI, sezioniDi, documentiDi, impiantoDi, difformita, GPL, CT, testo, intestazione, richieste, avviso as quando, nome as nomeDi, luogo as luogoDi, SUGGERITI, MAX_AVVISO, COMANDI, QUALIFICHE,
   PASSI, LIMITE, PREAVVISO, CESTINO, CESTINO_AVVISO, piuGiorni, semaforo, scadenza, esitoNota } from './schema.js';
 import { AVVISI_EMAIL } from './config.js';
 import * as st from './store.js';
@@ -8,7 +8,7 @@ import * as bl from './blocco.js';
 import * as ponte from './ponte.js';
 import { servizio } from './turni.js';
 import { metri, distanze, ordina, consiglia, linkMappe, DURATA, MASSIMO } from './giro.js';
-import { regola, numero, AUTOCISTERNA } from './regola.js';
+import { regola, regolaCentrale, numero, AUTOCISTERNA } from './regola.js';
 
 const $ = id => document.getElementById(id);
 const vista = $('vista');
@@ -227,7 +227,7 @@ const nome = p => nomeDi(p.d);
 const titolo = p => (p.d.numero ? 'Pratica ' + p.d.numero : 'Pratica senza numero') + (nome(p) ? ' · ' + nome(p) : '');
 const luogo = p => luogoDi(p.d);
 const mancanti = p => richieste(p.d);
-const aperti = p => DOCUMENTI.filter(c => !p.d[c.k]);
+const aperti = p => documentiDi(p.d).filter(c => !p.d[c.k]);
 const oggi = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
 function documenti(p) {
   const m = mancanti(p).length, a = aperti(p).length;
@@ -285,7 +285,7 @@ function filtrate() {
   const parole = norm(filtro.q).split(/\s+/).filter(Boolean);
   return (archivio() ? concluse() : inCorsoOra())
     .filter(p => !filtro.stato || semaforo(p.d).nome === filtro.stato)
-    .filter(p => !filtro.tipo || p.d.tipo?.includes(filtro.tipo))
+    .filter(p => !filtro.tipo || p.d.tipo?.includes(filtro.tipo) || impiantoDi(p.d) === filtro.tipo)
     .filter(p => { const t = norm(CAMPI.map(c => c.t === 'sn' ? '' : testo(c, p.d[c.k])).join(' ')); return parole.every(w => t.includes(w)); })
     .sort((a, b) => filtro.ordine === 'mancanti' ? mancanti(b).length - mancanti(a).length || b.agg - a.agg : b.agg - a.agg);
 }
@@ -297,7 +297,7 @@ function righe() {
   const l = filtrate(), vuoto = !(archivio() ? concluse() : inCorsoOra()).length;
   $('risultati').replaceChildren(l.length ? h('ul', { class: 'elenco' }, l.map(p => h('li', null,
     h('a', { href: '#pratica-' + p.id },
-      h('span', null, h('b', null, p.d.numero ? 'Pratica ' + p.d.numero : 'Pratica senza numero'), h('span', { class: 'muto' }, p.d.tipo?.join(', ') || 'Tipo da indicare'), h('br'), lampada(p.d)),
+      h('span', null, h('b', null, p.d.numero ? 'Pratica ' + p.d.numero : 'Pratica senza numero'), h('span', { class: 'muto' }, [impiantoDi(p.d) === CT && CT, ...(p.d.tipo || [])].filter(Boolean).join(', ') || 'Tipo da indicare'), h('br'), lampada(p.d)),
       h('span', null, nome(p) || 'Proprietario da indicare', h('br'), h('span', { class: 'muto' }, luogo(p) || 'Indirizzo da indicare')),
       h('span', null, p.d.conclusa && [h('span', null, 'Conclusa il ' + testo({ t: 'date' }, p.d.conclusa)), h('br')], documenti(p), ...(prossima(p) || []))), contatti(p.d, 'prop', nome(p) || 'il proprietario'))))
     : h('div', { class: 'vuoto' }, h('h3', null, !vuoto ? 'Nessuna pratica trovata' : archivio() ? 'L’archivio è vuoto' : concluse().length ? 'Nessuna pratica in corso' : 'Ancora nessuna pratica'),
@@ -332,7 +332,7 @@ function disegnaElenco() {
       qui ? righeCestino() : [h('div', { class: 'filtri' },
       h('label', { for: 'cerca' }, 'Cerca', h('input', { id: 'cerca', type: 'search', value: filtro.q, placeholder: 'Numero, nome, comune, matricola', oninput: e => { filtro.q = e.target.value; righe(); } })),
       tendina('f-stato', 'Stato', 'stato', [['', 'Tutti'], ...['Aperta', 'Idoneo', 'Integrazioni', 'Non idoneo'].map(x => [x, x])]),
-      tendina('f-tipo', 'Tipo', 'tipo', [['', 'Tutti'], ...CAMPI.find(c => c.k === 'tipo').o.map(o => [o, o])]),
+      tendina('f-tipo', 'Tipo', 'tipo', [['', 'Tutti'], ...[GPL, CT, ...CAMPI.find(c => c.k === 'tipo').o].map(o => [o, o])]),
       tendina('f-ordine', 'Ordina per', 'ordine', [['recenti', 'Ultima modifica'], ['mancanti', 'Cose da chiedere']])),
       h('div', { id: 'risultati' })]));
   if (!qui) righe();
@@ -588,10 +588,14 @@ function giriInProgramma() {
 
 // Regola tecnica del deposito, con i valori per la sua capacità, e i controlli che si possono fare sui numeri scritti.
 function limiti() {
-  const d = aperta.d, r = regola(d), sotto = [['s_auto_serb', 'dal serbatoio', AUTOCISTERNA.serbatoio], ['s_auto_fabb', 'dai fabbricati', AUTOCISTERNA.fabbricati]].filter(([k, , m]) => numero(d[k]) && numero(d[k]) < m);
-  return h('div', { id: 'limiti' }, sotto.map(([, da, m]) => h('p', { class: 'manca' }, `L’autocisterna è a meno di ${m} m ${da}.`)),
-    r ? h('details', null, h('summary', null, `DM 14 maggio 2004, deposito ${r.nome}`), h('dl', null, r.righe.map(([a, b]) => h('div', null, h('dt', null, a), h('dd', null, b)))), h('p', { class: 'muto' }, 'Promemoria: in caso di dubbio vale il testo del decreto.'))
-      : h('p', { class: 'muto' }, numero(d.b_m3) ? 'Il DM 14 maggio 2004 vale fino a 13 m³.' : 'Scrivi la capacità del bombolone nel passo 1 per vedere distanze ed estintori richiesti dal DM 14 maggio 2004.'));
+  const d = aperta.d, centrale = impiantoDi(d) === CT, r = centrale ? regolaCentrale(d) : regola(d), aperto = $('limiti')?.querySelector('details')?.open;
+  const avvisi = centrale ? r?.avvisi || [] : [['s_auto_serb', 'dal serbatoio', AUTOCISTERNA.serbatoio], ['s_auto_fabb', 'dai fabbricati', AUTOCISTERNA.fabbricati]]
+    .filter(([k, , m]) => numero(d[k]) && numero(d[k]) < m).map(([, da, m]) => `L’autocisterna è a meno di ${m} m ${da}.`);
+  const manca = centrale ? (numero(d.t_kw) ? 'Il DM 8 novembre 2019 vale sopra i 35 kW.' : 'Scrivi la portata termica nel passo 1 per vedere i valori richiesti dal DM 8 novembre 2019.')
+    : numero(d.b_m3) ? 'Il DM 14 maggio 2004 vale fino a 13 m³.' : 'Scrivi la capacità del bombolone nel passo 1 per vedere distanze ed estintori richiesti dal DM 14 maggio 2004.';
+  return h('div', { id: 'limiti' }, avvisi.map(t => h('p', { class: 'manca' }, t)),
+    r ? h('details', { open: aperto }, h('summary', null, centrale ? `DM 8 novembre 2019, centrale da ${r.nome}` : `DM 14 maggio 2004, deposito ${r.nome}`), h('dl', null, r.righe.map(([a, b]) => h('div', null, h('dt', null, a), h('dd', null, b)))), h('p', { class: 'muto' }, 'Promemoria: in caso di dubbio vale il testo del decreto.'))
+      : h('p', { class: 'muto' }, manca));
 }
 
 /* ---------- scheda ---------- */
@@ -605,6 +609,8 @@ function scelte(c, idEti) {
       modifica(c.k, multi ? c.o.filter(o => o === v ? !a.includes(o) : a.includes(o)) : attivo(v) ? '' : v);
       for (const b of box.children) b.setAttribute('aria-pressed', String(attivo(b.dataset.v)));
       if (c.k === 's_copritorrino') suggerimento();
+      // Cambiano le sezioni o le voci da mostrare.
+      if (['impianto', 't_gas', 't_dove', 't_quota'].includes(c.k)) { apriSezione(sezione); $('c-' + c.k)?.parentNode.querySelector('button')?.focus({ preventScroll: true }); }
       if (c.k === 'v_esito' && aperta.d.v_esito) visitaFatta();
       if (c.k === 'v_esito' && aperta.d.v_esito === 'Integrazioni') proponiRichiesta();
       segnaPassi();
@@ -628,7 +634,7 @@ function campo(c) {
 }
 // Le integrazioni partono da quello che manca: documenti segnati "No" e note rosse non a posto.
 function proponiRichiesta() {
-  const l = [...richieste(aperta.d), ...(aperta.d.rosse || []).filter(n => n.e === 'ko').map(n => n.t + (n.n ? ': ' + n.n : ''))];
+  const l = [...richieste(aperta.d), ...difformita(aperta.d).map(x => 'Non a posto: ' + x), ...(aperta.d.rosse || []).filter(n => n.e === 'ko').map(n => n.t + (n.n ? ': ' + n.n : ''))];
   if (!aperta.d.n_chieste && l.length) modifica('n_chieste', l.join('\n'));
 }
 // Note rosse: si scrivono nel passo 1 e si spuntano sul posto nel passo 2.
@@ -820,25 +826,26 @@ function mail() {
 }
 // I quattro passi in alto, con la spunta su quelli completati.
 function segnaPassi() {
-  const d = aperta.d, qui = SEZIONI.find(s => s.id === sezione).passo;
+  const d = aperta.d, mie = sezioniDi(d), qui = mie.find(s => s.id === sezione).passo;
   const fatti = [!aperti(aperta).length, !!d.v_esito, !!d.n_esito || ['Idoneo', 'Non idoneo'].includes(d.v_esito), !!d.conclusa];
   $('passi').replaceChildren(...PASSI.map((t, i) => h('a', { href: '#', class: fatti[i] ? 'fatto' : null, 'aria-current': qui === i + 1 && 'step', 'aria-label': `Passo ${i + 1}, ${t}${fatti[i] ? ', completato' : ''}`,
-    onclick: e => { e.preventDefault(); apriSezione(SEZIONI.find(s => s.passo === i + 1).id); scrollTo(0, 0); } }, h('b', null, fatti[i] ? '✓' : String(i + 1)), h('span', null, t))));
+    onclick: e => { e.preventDefault(); apriSezione(mie.find(s => s.passo === i + 1).id); scrollTo(0, 0); } }, h('b', null, fatti[i] ? '✓' : String(i + 1)), h('span', null, t))));
 }
-const SU = { verificare: () => { const l = DOCUMENTI.filter(c => aperta.d[c.k] !== 'si'); return l.length ? h('div', { class: 'righe' }, l.map(campo)) : h('p', { class: 'muto' }, 'Tutti i documenti risultano presenti.'); },
+const SU = { bozza: () => h('p', { class: 'sugg bozza' }, 'Bozza ricavata dal DM 8 novembre 2019, da far verificare a chi segue le centrali termiche prima di usarla.'),
+  verificare: () => { const l = documentiDi(aperta.d).filter(c => aperta.d[c.k] !== 'si'); return l.length ? h('div', { class: 'righe' }, l.map(campo)) : h('p', { class: 'muto' }, 'Tutti i documenti risultano presenti.'); },
   regola: limiti, rosse: () => rosse(false), verifica: () => rosse(true), convalida, scadenza: riquadroScadenza, firma: conclusione };
 function apriSezione(id) {
   sezione = id;
-  const i = SEZIONI.findIndex(s => s.id === id), s = SEZIONI[i];
+  const tutte = sezioniDi(aperta.d), i = tutte.findIndex(s => s.id === id), s = tutte[i];
   segnaPassi();
-  const mie = SEZIONI.filter(x => x.passo === s.passo);
+  const mie = tutte.filter(x => x.passo === s.passo);
   $('schede').hidden = mie.length < 2;
   $('schede').replaceChildren(...mie.map(x => h('a', { href: '#', 'data-s': x.id, onclick: e => { e.preventDefault(); apriSezione(x.id); scrollTo(0, 0); } }, x.titolo)));
   for (const b of $('schede').children) {
     b.dataset.s === id ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current');
     if (b.dataset.s === id) $('schede').scrollTo({ left: b.offsetLeft - 60 });
   }
-  const vai = (t, d) => SEZIONI[i + d] && bott(t + SEZIONI[i + d].titolo, () => { apriSezione(SEZIONI[i + d].id); scrollTo(0, 0); }, d > 0 ? 'primo' : null);
+  const vai = (t, d) => tutte[i + d] && bott(t + tutte[i + d].titolo, () => { apriSezione(tutte[i + d].id); scrollTo(0, 0); }, d > 0 ? 'primo' : null);
   $('sezione').replaceChildren(h('div', { class: 'sezione' }, h('h2', null, s.titolo), id === 'impegni' && h('div', { id: 'impegni' }), id === 'documenti' && h('div', { id: 'chiedere', class: 'evid' }), s.gruppi.map(g => h('fieldset', { class: g.evid ? 'evid' : g.su && 'su-' + g.su },
     g.titolo && h('legend', null, g.titolo, id === 'soggetti' && contatti(aperta.d, g.campi[0].k.split('_')[0], g.titolo)), g.su ? SU[g.su]() : h('div', { class: g.righe ? 'righe' : 'griglia' + (id === 'soggetti' ? ' sog' : '') }, g.campi.map(campo))))),
     h('div', { class: 'passi' }, vai('Indietro: ', -1) || h('a', { class: 'bott', href: aperta.d.conclusa ? '#archivio' : '#elenco' }, 'Torna alle pratiche'), vai('Avanti: ', 1) || h('a', { class: 'bott', href: aperta.d.conclusa ? '#archivio' : '#elenco' }, 'Torna alle pratiche')));
@@ -861,7 +868,7 @@ function sospesi(p) {
   return [!s.finale && (s.nome === 'Aperta' ? 'Esito della visita da indicare' : 'Esito finale delle integrazioni da indicare'), senzaCommento(d) && 'Commento sull’esito non idoneo da scrivere',
     t && 'Integrazioni attese entro il ' + testo({ t: 'date' }, t.limite), s.nome === 'Integrazioni' && !d.n_dal && 'Data della richiesta di integrazioni da indicare',
     ...(d.rosse || []).filter(x => !x.e).map(x => 'Nota rossa da controllare: ' + x.t), ...mancanti(p).map(x => 'Da chiedere: ' + x), ...aperti(p).map(x => 'Da controllare: ' + x.l),
-    !d.s_pos && 'Posizione del bombolone da convalidare sul posto', c && !c.vicino && `Posizione rilevata sul posto a ${distanza(c.m)} dal punto della pratica`,
+    ...difformita(d).map(x => 'Non a posto: ' + x), impiantoDi(d) === GPL && !d.s_pos && 'Posizione del bombolone da convalidare sul posto', c && !c.vicino && `Posizione rilevata sul posto a ${distanza(c.m)} dal punto della pratica`,
     n > 0 && (n === 1 ? '1 impegno ancora da chiudere' : n + ' impegni ancora da chiudere')].filter(Boolean);
 }
 const adesso = () => { const o = new Date(); return `${testo({ t: 'date' }, oggi())}, ore ${String(o.getHours()).padStart(2, '0')}:${String(o.getMinutes()).padStart(2, '0')}`; };
@@ -919,7 +926,7 @@ async function creaPdf(e) {
   b.disabled = true; b.textContent = 'Preparo il PDF…';
   try {
     const { pdf } = await import('./riepilogo.js'), l = sospesi(p), c = confronto(d);
-    const parti = SEZIONI.filter(s => s.id !== 'conclusione').map(s => ({ titolo: s.titolo, gruppi: s.gruppi.map(g => ({ titolo: g.titolo, righe: [
+    const parti = sezioniDi(d).filter(s => s.id !== 'conclusione').map(s => ({ titolo: s.titolo, gruppi: s.gruppi.map(g => ({ titolo: g.titolo, righe: [
       ...g.campi.filter(c => d[c.k] != null && d[c.k] !== '' && !c.di && !['note', 'firma'].includes(c.t) && c.k !== 'n_tecnico').map(c => [c.l, testo(c, d[c.k]) + (c.doc && d[c.k + '_data'] ? ', del ' + testo({ t: 'date' }, d[c.k + '_data']) : '')]),
       ...g.campi.filter(x => x.di && d[x.k] && !d[x.di]).map(x => [x.eti, testo(x, d[x.k])]),
       ...g.campi.filter(x => x.t === 'note').flatMap(x => (d[x.k] || []).map(n => [n.t, esitoNota(n)])),
@@ -981,7 +988,7 @@ async function elimina() {
   avviso('Pratica spostata nel cestino.', ['Ripristina', () => ripristina(p.id)]);
 }
 function stampa(p) {
-  $('stampa').replaceChildren(h('h1', null, titolo(p)), h('p', null, [luogo(p), p.d.conclusa && 'Conclusa il ' + testo({ t: 'date' }, p.d.conclusa)].filter(Boolean).join('. ')), ...SEZIONI.map(s => ({ ...s, gruppi: s.gruppi.filter(g => g.campi.length) })).filter(s => s.gruppi.length).flatMap(s => [h('h2', null, s.titolo),
+  $('stampa').replaceChildren(h('h1', null, titolo(p)), h('p', null, [luogo(p), p.d.conclusa && 'Conclusa il ' + testo({ t: 'date' }, p.d.conclusa)].filter(Boolean).join('. ')), ...sezioniDi(p.d).map(s => ({ ...s, gruppi: s.gruppi.filter(g => g.campi.length) })).filter(s => s.gruppi.length).flatMap(s => [h('h2', null, s.titolo),
     ...s.gruppi.flatMap(g => [g.titolo && h('h3', null, g.titolo), h('dl', null, g.campi.map(c => h('div', null, h('dt', null, c.eti || c.l), h('dd', null, testo(c, p.d[c.k]) || '–'))))])].filter(Boolean)));
 }
 

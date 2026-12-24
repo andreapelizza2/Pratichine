@@ -27,3 +27,30 @@ export function regola(d) {
     ...(m3 > 5 && !interrato && !ricoperto ? [['Naspo (16)', 'almeno uno DN 25']] : []),
   ] };
 }
+
+// Promemoria del DM 8 novembre 2019 (centrali termiche a gas oltre 35 kW).
+export function regolaCentrale(d) {
+  const q = numero(d.t_kw), aperto = d.t_dove === 'All’aperto', esterno = d.t_dove === 'Locale esterno', gpl = d.t_gas === 'GPL', oltre = q > 116;
+  if (q <= 35) return null;
+  const profondo = d.t_quota === 'Interrato tra -5 e -10 m', fuori = d.t_quota === 'Fuori terra', rilevatore = d.l_rilevatore === 'si';
+  const altezza = (esterno ? [2, 2, 2.3, 2.6] : [2, 2.3, 2.6, 2.9])[q <= 116 ? 0 : q <= 350 ? 1 : q <= 580 ? 2 : 3];
+  const ridotta = !esterno && altezza > 2 ? altezza - 0.3 : altezza;
+  const k = profondo ? 0.002 : fuori ? 0.001 : 0.0015, z = !rilevatore || profondo ? 1 : fuori ? 0.8 : 0.9;
+  const aerazione = d.t_quota && d.t_dove ? Math.max(k * z * q, esterno ? 0 : gpl ? 0.5 : 0.3) : 0;
+  const m = (n, c = 2) => n.toLocaleString('it-IT', { minimumFractionDigits: c, maximumFractionDigits: 3 });
+  const avvisi = aperto ? [] : [d.t_dove && numero(d.l_altezza) && numero(d.l_altezza) < ridotta - 1e-9 && `L’altezza è sotto il minimo di ${m(ridotta)} m.`,
+    d.t_dove && numero(d.l_altezza) >= ridotta - 1e-9 && numero(d.l_altezza) < altezza - 1e-9 && `L’altezza è sotto ${m(altezza)} m: è ammessa solo con aerazione doppia o rivelatore di gas.`,
+    aerazione && numero(d.l_aer) && numero(d.l_aer) < aerazione - 1e-9 && `L’aerazione è sotto il minimo di ${m(aerazione)} m².`,
+    esterno && profondo && 'Un locale esterno non può stare sotto i 5 m di profondità.'].filter(Boolean);
+  return { nome: `${m(q, 0)} kW`, avvisi, righe: [
+    ['Categoria (DPR 151/2011, attività 74)', !oltre ? 'non soggetta: la soglia è 116 kW' : q <= 350 ? 'A' : q <= 700 ? 'B' : 'C'],
+    ...(aperto ? [['Distanza dalla parete (3.1)', '0,6 m, oppure parete REI/EI 30 senza aperture entro 0,5 m ai lati e 1 m sopra']] : !d.t_dove ? [['Locale', 'indica dove è installata nel passo 1']] : [
+      ['Quota del pavimento', esterno ? 'non sotto -5 m (3.2.2)' : 'non sotto -10 m (3.3.2)'],
+      ['Altezza minima', m(altezza) + ' m' + (ridotta < altezza ? `, o ${m(ridotta)} m con aerazione doppia o rivelatore di gas` : '')],
+      ['Aerazione minima', aerazione ? m(aerazione) + ' m²' + (rilevatore && !profondo ? ', ridotta per il rivelatore di gas' : '') : 'indica la quota del locale nel passo 1'],
+      ...(esterno ? [] : [['Resistenza al fuoco (3.3.3)', oltre ? 'strutture R 120, pareti REI/EI 120' : 'strutture R 60, pareti REI/EI 60'],
+        ['Porta verso l’interno (3.3.5)', oltre ? 'EI 60, con disimpegno di tipo 3' : 'EI 30, con disimpegno di tipo 1']]),
+      ['Verso della porta', oltre ? 'verso l’esterno' : 'libero fino a 116 kW']]),
+    ...(gpl ? [['GPL, distanza da cavità e aperture interrate (2.1)', (aperto || esterno ? (oltre ? '5' : '2,5') : (oltre ? '4,5' : '2')) + ' m']] : []),
+  ] };
+}
