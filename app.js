@@ -1022,20 +1022,40 @@ function sceltaServizio() {
   const salva = async d => { await st.salvaProfilo({ ...st.profilo(), ...d }); inviaTraPoco(); };
   const cambiaTurno = async v => { await salva({ turno: v }); $('profilo')?.replaceWith(sceltaServizio()); $('t-turno')?.focus(); };
   return h('div', { id: 'profilo' }, h('h2', null, 'Profilo'), h('div', { class: 'servizio' },
-    scelta('t-comando', 'Comando di appartenenza', p.comando, [['', 'Da scegliere'], ...COMANDI.map(c => [c, c])], v => salva({ comando: v })),
+    scelta('t-comando', 'Comando di appartenenza', p.comando, [['', 'Da scegliere'], ...COMANDI.map(c => [c, c])], async v => { await salva({ comando: v }); $('sede')?.replaceWith(sceltaSede()); }),
     scelta('t-qualifica', 'Qualifica', p.qualifica, [['', 'Da scegliere'], ...QUALIFICHE], v => salva({ qualifica: v })),
     scelta('t-turno', 'Turno', p.turno, [['', 'Da scegliere'], ...['A', 'B', 'C', 'D'].map(x => [x, 'Turno ' + x]), ['G', 'Giornaliero, lun-ven']], cambiaTurno),
     scelta('t-salto', 'Salto', p.salto, [['', p.turno === 'G' ? 'Non previsto' : 'Da scegliere'], ...[1, 2, 3, 4, 5, 6, 7, 8].map(x => [String(x), conSalto ? p.turno + x : String(x)])], v => salva({ salto: v }), !conSalto)),
-    h('h3', null, 'Sede'), h('p', { class: 'muto' }, 'Da qui partono e qui tornano i giri dei sopralluoghi.'), h('div', { class: 'servizio' },
-      h('div', { class: 'campo' }, h('label', { for: 't-sede' }, 'Nome della sede'), h('input', { id: 't-sede', value: p.sede, maxlength: 100, autocomplete: 'off', placeholder: 'Distaccamento di…', onchange: e => salva({ sede: e.target.value.trim() }) }))),
-    h('p', { id: 't-punto' }, p.sede_punto ? `Punto sulla mappa: ${p.sede_punto}` : 'Punto sulla mappa da scegliere.'), !cornice && bott(p.sede_punto ? 'Cambia il punto' : 'Scegli sulla mappa', async () => {
+    sceltaSede());
+}
+// La sede di partenza dei giri, dall'elenco del proprio Comando. Se non c'è, si dà un nome e si sceglie il punto sulla mappa.
+function sceltaSede(aMano = false) {
+  const box = h('div', { id: 'sede' }), p = st.profilo();
+  const salva = async d => { await st.salvaProfilo({ ...st.profilo(), ...d }); inviaTraPoco(); };
+  const rifai = mano => $('sede')?.replaceWith(sceltaSede(mano));
+  box.append(h('h3', null, 'Sede'), h('p', { class: 'muto' }, 'Da qui partono e qui tornano i giri dei sopralluoghi.'));
+  import('./sedi.js').then(({ sediDi }) => {
+    const l = sediDi(p.comando), qui = l.findIndex(x => x.nome === p.sede && x.punto === p.sede_punto), mano = aMano || (qui < 0 && !!(p.sede || p.sede_punto));
+    const cambia = async v => {
+      if (v === 'mano') { rifai(true); return $('t-sede')?.focus(); }
+      await salva(v === '' ? { sede: '', sede_punto: '' } : { sede: l[v].nome, sede_punto: l[v].punto });
+      rifai(false); $('t-elenco')?.focus();
+      if (v !== '') avviso('Sede salvata.');
+    };
+    box.append(l.length ? h('div', { class: 'servizio' }, scelta('t-elenco', 'Sede di partenza', mano ? 'mano' : qui < 0 ? '' : String(qui), [['', 'Da scegliere'], ...l.map((x, i) => [String(i), x.nome]), ['mano', 'Altro punto, dalla mappa']], cambia))
+      : h('p', null, 'Scegli il Comando di appartenenza per vedere le sue sedi, oppure indica la sede sulla mappa.'));
+    if (mano || !l.length) box.append(h('div', { class: 'servizio' }, h('div', { class: 'campo' }, h('label', { for: 't-sede' }, 'Nome della sede'),
+      h('input', { id: 't-sede', value: qui < 0 ? p.sede : '', maxlength: 100, autocomplete: 'off', placeholder: 'Distaccamento di…', onchange: e => salva({ sede: e.target.value.trim() }) }))),
+    h('p', { id: 't-punto' }, qui < 0 && p.sede_punto ? `Punto sulla mappa: ${p.sede_punto}` : 'Punto sulla mappa da scegliere.'), cornice ? '' : bott(qui < 0 && p.sede_punto ? 'Cambia il punto' : 'Scegli sulla mappa', async () => {
       let m; try { m = await import('./mappa.js'); } catch { return avviso('La mappa non è disponibile. Controlla la connessione.'); }
-      const punto = await m.scegli({ dialogo: $('dialogo'), h, bott, avviso, titolo: st.profilo().sede || 'La tua sede', punto: leggiPunto(p.sede_punto) }).catch(e => avviso(e.message));
+      const nome = $('t-sede').value.trim(), punto = await m.scegli({ dialogo: $('dialogo'), h, bott, avviso, titolo: nome || 'La tua sede', punto: leggiPunto(p.sede_punto) }).catch(e => avviso(e.message));
       if (!punto) return;
-      await salva({ sede_punto: punto.map(x => x.toFixed(5)).join(', ') });
-      $('profilo')?.replaceWith(sceltaServizio());
+      await salva({ sede: nome, sede_punto: punto.map(x => x.toFixed(5)).join(', ') });
+      rifai(false);
       avviso('Sede salvata.');
     }));
+  }).catch(() => box.append(h('p', { class: 'manca' }, 'L’elenco delle sedi non è disponibile. Controlla la connessione.')));
+  return box;
 }
 // Il tema vale per questo dispositivo: si può volere scuro sul telefono e chiaro sul computer.
 function sceltaTema() {
