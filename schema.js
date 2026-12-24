@@ -136,10 +136,32 @@ export function pulisciImpegno(d) {
   out.fatto = d?.fatto === true;
   return out;
 }
+// I 106 Comandi, come in FireOps (db/comandi.json).
+export const COMANDI = `Agrigento, Alessandria, Ancona, Aosta, Arezzo, Ascoli Piceno, Asti, Avellino, Bari, Barletta-Andria-Trani, Belluno, Benevento, Bergamo, Biella,
+  Bologna, Bolzano, Brescia, Brindisi, Cagliari, Caltanissetta, Campobasso, Caserta, Catania, Catanzaro, Chieti, Como, Cosenza, Cremona, Crotone, Cuneo,
+  Enna, Fermo, Ferrara, Firenze, Foggia, Forlì-Cesena, Frosinone, Genova, Gorizia, Grosseto, Imperia, Isernia, L'Aquila, La Spezia, Latina, Lecce,
+  Lecco, Livorno, Lodi, Lucca, Macerata, Mantova, Massa-Carrara, Matera, Messina, Milano, Modena, Monza e della Brianza, Napoli, Novara, Nuoro,
+  Oristano, Padova, Palermo, Parma, Pavia, Perugia, Pesaro e Urbino, Pescara, Piacenza, Pisa, Pistoia, Pordenone, Potenza, Prato, Ragusa, Ravenna,
+  Reggio Calabria, Reggio Emilia, Rieti, Rimini, Roma, Rovigo, Salerno, Sassari, Savona, Siena, Siracusa, Sondrio, Taranto, Teramo, Terni, Torino,
+  Trapani, Trento, Treviso, Trieste, Udine, Varese, Venezia, Verbano-Cusio-Ossola, Vercelli, Verona, Vibo Valentia, Vicenza, Viterbo`.split(/,\s+/);
+// Qualifiche del d.lgs. 231/2026, in vigore dal 30/12/2026. Gli specialisti hanno le stesse dei ruoli operativi.
+export const QUALIFICHE = [
+  ['Ruoli operativi', ['Vigile del fuoco', 'Vigile del fuoco esperto', 'Vigile del fuoco coordinatore', 'Capo squadra', 'Capo squadra esperto',
+    'Viceispettore antincendi', 'Ispettore antincendi', 'Ispettore antincendi capo', 'Sostituto direttore antincendi']],
+  ['Ruoli tecnici e sanitari', ['Assistente tecnico', 'Assistente tecnico esperto', 'Assistente tecnico coordinatore', 'Coadiutore tecnico', 'Coadiutore tecnico esperto',
+    'Viceispettore tecnico', 'Ispettore tecnico', 'Ispettore tecnico capo', 'Sostituto direttore tecnico',
+    'Ispettore sanitario', 'Ispettore sanitario capo', 'Sostituto direttore sanitario']],
+  ['Direttivi e dirigenti', ['Vice direttore aggiunto', 'Direttore aggiunto', 'Coordinatore aggiunto', 'Direttore', 'Direttore vicedirigente',
+    'Primo dirigente', 'Dirigente superiore', 'Dirigente generale']],
+  ['Medici', ['Vice direttore medico', 'Direttore medico', 'Direttore vicedirigente medico', 'Primo dirigente medico', 'Dirigente superiore medico']],
+  ['Volontari', ['Vigile del fuoco volontario', 'Capo squadra volontario', 'Capo reparto volontario', 'Funzionario tecnico antincendi volontario']],
+  ['Qualifiche precedenti', ['Operatore', 'Operatore esperto', 'Assistente', 'Capo reparto', 'Ispettore antincendi esperto', 'Ispettore antincendi coordinatore', 'Vice direttore']],
+];
 export const TURNI = ['A', 'B', 'C', 'D', 'G'];
 export const pulisciProfilo = d => {
   const turno = TURNI.includes(d?.turno) ? d.turno : '';
-  return { turno, salto: turno && turno !== 'G' && /^[1-8]$/.test(d?.salto) ? d.salto : '' };
+  return { turno, salto: turno && turno !== 'G' && /^[1-8]$/.test(d?.salto) ? d.salto : '',
+    comando: COMANDI.includes(d?.comando) ? d.comando : '', qualifica: QUALIFICHE.some(([, q]) => q.includes(d?.qualifica)) ? d.qualifica : '' };
 };
 export function avviso(m) {
   const [n, uno, tanti] = m % 10080 === 0 ? [m / 10080, 'settimana', 'settimane'] : m % 1440 === 0 ? [m / 1440, 'giorno', 'giorni']

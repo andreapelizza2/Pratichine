@@ -1,4 +1,4 @@
-import { SEZIONI, CAMPI, DOCUMENTI, testo, intestazione, richieste, avviso as quando, nome as nomeDi, luogo as luogoDi, SUGGERITI, MAX_AVVISO } from './schema.js';
+import { SEZIONI, CAMPI, DOCUMENTI, testo, intestazione, richieste, avviso as quando, nome as nomeDi, luogo as luogoDi, SUGGERITI, MAX_AVVISO, COMANDI, QUALIFICHE } from './schema.js';
 import * as st from './store.js';
 import * as fg from './foglio.js';
 import * as ac from './accesso.js';
@@ -359,7 +359,7 @@ function notifiche() {
     : h('span', { class: 'manca' }, 'Le notifiche sono spente: l’app non può avvisarti. ', bott('Attiva le notifiche', () => ponte.manda('permesso')));
 }
 // Le due parti dell'area personale.
-const parti = r => h('div', { class: 'schede parti' }, [['calendario', 'Calendario'], ['area', conto || !fg.configurato ? 'Account e dati' : 'Accedi o registrati']]
+const parti = r => h('div', { class: 'schede parti' }, [['calendario', 'Calendario'], ['area', 'Account e dati']]
   .map(([v, t]) => h('a', { href: '#' + v, 'aria-current': v === r && 'page' }, t)));
 
 const NOMI = { giorno: ['Diurno', 'In servizio di giorno, 8:00-20:00'], notte: ['Notturno', 'In servizio di notte, 20:00-8:00'] };
@@ -367,11 +367,13 @@ const turnoDi = d => { const p = st.profilo(); return servizio(d, p.turno, p.sal
 const giornaliero = () => st.profilo().turno === 'G';
 const nomeTurno = s => s.salto ? 'Salto' : giornaliero() ? 'Servizio' : NOMI[s.fascia][0];
 const descriviTurno = s => !s ? 'Libero dal servizio' : s.salto ? `Salto turno: niente servizio ${s.fascia === 'giorno' ? 'di giorno' : 'di notte'}` : giornaliero() ? 'In servizio, giornaliero' : NOMI[s.fascia][1];
+// Una voce è [valore, testo], oppure [titolo, [valori]] per un gruppo.
+const scelta = (id, eti, val, voci, su, spento) => h('div', { class: 'campo' }, h('label', { for: id }, eti),
+  h('select', { id, disabled: spento, onchange: e => su(e.target.value) }, voci.map(([v, t]) => Array.isArray(t)
+    ? h('optgroup', { label: v }, t.map(x => h('option', { value: x, selected: x === val }, x))) : h('option', { value: v, selected: v === val }, t))));
 function sceltaTurno() {
-  const p = st.profilo();
+  const p = st.profilo(), voce = scelta;
   const cambia = async d => { await st.salvaProfilo({ ...p, ...d }); inviaTraPoco(); disegnaCalendario(); $(d.turno === undefined ? 't-salto' : 't-turno').focus(); };
-  const voce = (id, eti, val, voci, su, spento) => h('div', { class: 'campo' }, h('label', { for: id }, eti),
-    h('select', { id, disabled: spento, onchange: e => su(e.target.value) }, voci.map(([v, t]) => h('option', { value: v, selected: v === val }, t))));
   return h('div', { class: 'turno' },
     voce('t-turno', 'Il tuo turno', p.turno, [['', 'Da scegliere'], ...['A', 'B', 'C', 'D'].map(x => [x, 'Turno ' + x]), ['G', 'Giornaliero, lun-ven']], v => cambia({ turno: v })),
     voce('t-salto', 'Il tuo salto', p.salto, [['', p.turno === 'G' ? 'Non previsto' : 'Da scegliere'], ...[1, 2, 3, 4, 5, 6, 7, 8].map(x => [String(x), p.turno && p.turno !== 'G' ? p.turno + x : String(x)])], v => cambia({ salto: v }), !p.turno || p.turno === 'G'),
@@ -538,12 +540,28 @@ async function importa(e) {
 let invito = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); invito = e; if (rotta() === 'area') disegna(); });
 addEventListener('appinstalled', () => { invito = null; if (rotta() === 'area') disegna(); });
+// Comando e qualifica della persona, salvati appena si scelgono.
+function sceltaServizio() {
+  const p = st.profilo(), salva = async d => { await st.salvaProfilo({ ...st.profilo(), ...d }); inviaTraPoco(); };
+  return h('div', null, h('h2', null, 'Servizio'), h('div', { class: 'servizio' },
+    scelta('t-comando', 'Comando di appartenenza', p.comando, [['', 'Da scegliere'], ...COMANDI.map(c => [c, c])], v => salva({ comando: v })),
+    scelta('t-qualifica', 'Qualifica', p.qualifica, [['', 'Da scegliere'], ...QUALIFICHE], v => salva({ qualifica: v }))));
+}
+// Con l'accesso configurato, senza account si vede solo questa pagina. L'indirizzo aperto resta e si riprende dopo l'accesso.
+const serveAccesso = () => fg.configurato && !conto && !cornice;
+function disegnaAccesso() {
+  vista.replaceChildren(h('section', { class: 'corpo chiuso' }, h('img', { src: 'icons/logo.svg', alt: '', width: 96, height: 96 }), h('h1', null, 'Accedi a Pratichine'),
+    fg.configurato ? datiAccesso() : [h('p', null, 'La registrazione con email e password non è ancora attiva. Quando lo sarà, da qui potrai accedere o creare il tuo account.'),
+      h('p', null, 'Intanto puoi già usare pratiche e calendario. Restano su questo dispositivo e al primo accesso potrai spostarli nel tuo account.'),
+      h('div', { class: 'azioni' }, h('a', { class: 'bott primo', href: '#elenco' }, 'Vai alle pratiche'))]));
+}
 function disegnaArea() {
   const installata = ponte.app || matchMedia('(display-mode: standalone)').matches;
   const accesso = datiAccesso();
   vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Area personale'), parti('area'), h('div', { class: 'area' },
     h('div', null, h('h2', null, 'Account'), accesso, fg.inAttesa.length > 0 && iscritti()),
     ponte.app && bloccoApp() || '',
+    sceltaServizio(),
     h('div', null, h('h2', null, 'Installa l’app'), installata ? h('p', null, 'L’app è già installata su questo dispositivo.')
       : invito ? [h('p', null, 'Aggiungi Pratichine alle app del dispositivo. Funziona anche senza connessione.'), bott('Installa', async () => { const i = invito; invito = null; await i.prompt(); disegna(); }, 'primo')]
       : h('p', null, 'In Chrome apri il menu e scegli “Installa app” o “Aggiungi a schermata Home”. Su iPhone, in Safari, usa Condividi e poi “Aggiungi alla schermata Home”.')),
@@ -564,7 +582,7 @@ function datiAccesso() {
       try { await ac.prendiGettone(true); if (ac.utente().verificata) return entrato(ac.utente()); avviso('L’email non risulta ancora confermata.'); } catch (e) { avviso(e.message); disegna(); }
     }, 'primo'), bott('Rimanda l’email', () => ac.confermaEmail().then(() => avviso('Email inviata.')).catch(e => avviso(e.message))),
     bott('Annulla', () => { ac.esci(); disegna(); }))];
-  if (!conto) return [h('p', null, 'Entra per ritrovare le stesse pratiche su telefono e computer. Vengono salvate nel foglio Google “Pratichine”, e ognuno vede solo le proprie.'), modulo()];
+  if (!conto) return [h('p', null, 'Per creare e modificare le pratiche serve un account. Le ritrovi su telefono e computer, salvate nel foglio Google “Pratichine”, e ognuno vede solo le proprie.'), modulo()];
   return [h('p', null, ...(conto.nome !== conto.email ? [h('b', null, conto.nome), h('br')] : []), conto.email), h('p', { class: 'stato' }, statoTesto()),
     fg.permesso === 'attesa' && h('p', { class: 'sugg' }, 'Iscrizione in attesa di approvazione. Le pratiche restano su questo dispositivo finché non viene approvata.'),
     h('div', { class: 'azioni' }, ac.collegato() && bott('Sincronizza ora', premiSincronizza, 'primo'), bott('Esci', esci)),
@@ -649,7 +667,11 @@ document.addEventListener('visibilitychange', () => {
 const rotta = () => location.hash.slice(1) || 'elenco';
 function disegna() {
   if (bloccato) return disegnaBlocco();
-  const r = rotta();
+  document.body.classList.toggle('bloccato', serveAccesso());
+  if (serveAccesso()) return disegnaAccesso();
+  $('vai-accesso').hidden = !!conto || cornice;
+  let r = rotta();
+  if (r === 'accesso' && conto) history.replaceState(null, '', '#' + (r = 'elenco'));
   if (r === 'nuova') { aperta = st.nuova(); sezione = 'pratica'; history.replaceState(null, '', '#pratica-' + aperta.id); disegnaScheda(); }
   else if (r.startsWith('pratica-')) {
     const id = r.slice(8), p = st.pratiche.get(id);
@@ -658,8 +680,9 @@ function disegna() {
     else { history.replaceState(null, '', '#elenco'); disegnaElenco(); }
   } else if (r === 'calendario') disegnaCalendario();
   else if (r === 'area') { disegnaArea(); sceltaImpronta(); }
+  else if (r === 'accesso') disegnaAccesso();
   else disegnaElenco();
-  for (const a of document.querySelectorAll('nav a')) a.hash.slice(1) === (['area', 'calendario'].includes(r) ? 'calendario' : 'elenco') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  for (const a of document.querySelectorAll('nav a')) a.hash.slice(1) === (['area', 'calendario'].includes(r) ? 'calendario' : r === 'accesso' ? r : 'elenco') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
 }
 addEventListener('hashchange', async () => { await salvaOra(); disegna(); scrollTo(0, 0); vista.focus({ preventScroll: true }); });
 

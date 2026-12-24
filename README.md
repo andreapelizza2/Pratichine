@@ -32,6 +32,8 @@ Se in futuro cambia `Codice.gs`, incolla la versione nuova e poi **Gestisci depl
 
 ## Iscritti e accesso
 
+Finché `config.js` è vuoto il sito funziona senza account, sul solo dispositivo. Una volta collegato, senza accesso si vede solo la pagina di login: per vedere, creare e modificare le pratiche bisogna entrare. Le pratiche già inserite sul dispositivo si possono spostare nell'account al primo accesso.
+
 - Ci si registra con email e password, o si entra con Google. L'email va confermata con il link ricevuto.
 - Chi è nuovo resta **in attesa**. Il proprietario lo approva dall'area personale del sito, oppure cambiando lo stato in `abilitato` nella scheda **Utenti**. Per togliere un accesso, scrivi `bloccato`.
 - È **proprietario** chi ha eseguito `prepara`. Se sul sito usa un'altra email, va aggiunta a mano con stato `proprietario`.
@@ -50,7 +52,7 @@ Se in futuro cambia `Codice.gs`, incolla la versione nuova e poi **Gestisci depl
 
 Gli impegni (visite, scadenze, promemoria) si programmano dal calendario dell'area personale o dalla pratica, per qualsiasi data e anche senza una pratica. Ognuno ha le sue notifiche, fino a 5, da 5 minuti a 4 settimane prima. Senza ora, l'impegno vale per le 9:00.
 
-Ognuno sceglie il proprio turno e il proprio salto, che restano nella scheda **Turni** del foglio: il calendario mostra i giorni di servizio, le notti e i salti. Il calcolo è in `turni.js`, per qualsiasi anno.
+Ognuno sceglie il proprio turno e il proprio salto, che restano nella scheda **Turni** del foglio: il calendario mostra i giorni di servizio, le notti e i salti. Il calcolo è in `turni.js`, per qualsiasi anno. Nella stessa scheda finiscono il **Comando** e la **Qualifica**, scelti in "Account e dati"; gli elenchi sono in `schema.js`.
 
 Gli impegni stanno nella scheda **Impegni**. Le notifiche le mostra l'app Android; dal sito si vede il calendario, senza avvisi.
 

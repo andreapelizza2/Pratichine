@@ -15,7 +15,7 @@ export function dimentica(sub) { try { localStorage.removeItem('pr-visto-' + sub
 const diImpegno = i => pratiche.get(i.d.pratica)?.d || {};
 function mostra(p) {
   if (p.eliminata) return {};
-  if (p.tipo === 'profilo') return { Turno: p.d.turno === 'G' ? 'Giornaliero' : p.d.turno, Salto: p.d.salto };
+  if (p.tipo === 'profilo') return { Turno: p.d.turno === 'G' ? 'Giornaliero' : p.d.turno, Salto: p.d.salto, Comando: p.d.comando, Qualifica: p.d.qualifica };
   if (p.tipo !== 'impegno') return Object.fromEntries(CAMPI.map(c => [intestazione(c), testo(c, p.d[c.k])]));
   const d = p.d, q = diImpegno(p);
   return { Impegno: d.cosa, Giorno: d.data.split('-').reverse().join('/'), Ora: d.ora, 'Pratica n°': q.numero || '', Ditta: nome(q),
