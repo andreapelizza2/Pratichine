@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Pratichine">
+<rect width="512" height="512" rx="112" fill="#b8161c"/>
+<path d="M96 152a28 28 0 0 1 28-28h88c10 0 19 5 24 13l16 25h136a28 28 0 0 1 28 28v174a28 28 0 0 1-28 28H124a28 28 0 0 1-28-28z" fill="#7d0c11"/>
+<path d="M96 206h320v158a28 28 0 0 1-28 28H124a28 28 0 0 1-28-28z" fill="#fff"/>
+<path d="M262 178c10 44 66 70 66 128a72 72 0 0 1-144 0c0-34 20-54 32-76 4 18 12 28 22 32 2-32 6-60 24-84z" fill="#f07a13"/>
+<path d="M222 312l26 26 48-54" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

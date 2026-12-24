@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Pratichine</title>
+<meta name="description" content="Schede delle pratiche di Prevenzione Incendi per serbatoi GPL.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#b8161c">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https://accounts.google.com/gsi/ https://script.google.com https://script.googleusercontent.com; frame-src https://accounts.google.com/gsi/; style-src 'self' https://accounts.google.com/gsi/style; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="testata">
+  <a href="#elenco" class="marchio"><img src="icons/logo.svg" alt="" width="40" height="40"><span>Pratichine<small>Prevenzione Incendi</small></span></a>
+  <nav><a href="#elenco">Pratiche</a><a href="#area" id="vai-area">Area personale</a></nav>
+</header>
+<main id="vista" tabindex="-1"></main>
+<div id="avviso" role="status"></div>
+<dialog id="dialogo"></dialog>
+<section id="stampa"></section>
+<noscript>Per usare Pratichine serve JavaScript.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

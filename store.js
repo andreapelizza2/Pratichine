@@ -1,0 +1,76 @@
+// Pratiche salvate sul dispositivo (IndexedDB), separate per account.
+import { pulisci } from './schema.js';
+
+export const OSPITE = 'ospite';
+let db = null, conto = OSPITE;
+export let persistente = true;
+export const pratiche = new Map();
+
+const apri = () => new Promise((ok, ko) => {
+  const r = indexedDB.open('pratichine', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('pratiche', { keyPath: ['conto', 'id'] });
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => ko(r.error);
+});
+function tx(mode, fn) {
+  return new Promise((ok, ko) => {
+    const t = db.transaction('pratiche', mode);
+    const r = fn(t.objectStore('pratiche'));
+    t.oncomplete = () => ok(r?.result);
+    t.onerror = t.onabort = () => ko(t.error);
+  });
+}
+const intervallo = c => IDBKeyRange.bound([c], [c, []]);
+
+export async function avvia() {
+  try { db = await apri(); } catch { persistente = false; }
+}
+export async function leggi(c) {
+  return db ? tx('readonly', s => s.getAll(intervallo(c))) : [];
+}
+export async function usaConto(c) {
+  const righe = await leggi(c);
+  conto = c;
+  pratiche.clear();
+  for (const { conto: _, ...p } of righe) pratiche.set(p.id, p);
+}
+export async function scrivi(p) {
+  pratiche.set(p.id, p);
+  if (db) await tx('readwrite', s => s.put({ ...p, conto }));
+}
+export async function svuota(c) {
+  if (c === conto) pratiche.clear();
+  if (db) await tx('readwrite', s => s.delete(intervallo(c)));
+}
+
+export const nuova = () => ({ id: crypto.randomUUID(), creata: Date.now(), agg: 0, sinc: 0, d: {} });
+export const tocca = p => { p.agg = Math.max(Date.now(), p.agg + 1); return p; };
+export const vive = () => [...pratiche.values()].filter(p => !p.eliminata);
+export const daSincronizzare = () => [...pratiche.values()].filter(p => p.agg !== p.sinc);
+
+// Forma usata fuori dal dispositivo (foglio Google e backup).
+export const pulita = ({ sinc, ...p }) => p;
+export const esporta = () => ({ formato: 'pratichine', versione: 1, pratiche: [...pratiche.values()].map(pulita) });
+
+export function valida(j) {
+  if (j?.formato !== 'pratichine' || !Array.isArray(j.pratiche)) throw new Error('Il file non è un archivio di Pratichine.');
+  return j.pratiche.filter(p => p && /^[\w-]{8,64}$/.test(p.id) && Number.isFinite(p.agg)).map(p => ({
+    id: p.id, creata: Number(p.creata) || p.agg, agg: p.agg, sinc: 0,
+    ...(p.eliminata ? { eliminata: true } : {}), d: p.eliminata ? {} : pulisci(p.d) }));
+}
+
+// Per ogni pratica vince la modifica più recente. Ritorna quante sono cambiate qui.
+export async function unisci(righe, daFoglio) {
+  let n = 0;
+  for (const r of righe) {
+    const qui = pratiche.get(r.id);
+    if (qui && qui.agg > r.agg) continue;
+    if (qui && qui.agg === r.agg) {
+      if (daFoglio && qui.sinc !== r.agg) { qui.sinc = r.agg; await scrivi(qui); }
+      continue;
+    }
+    await scrivi({ ...r, sinc: daFoglio ? r.agg : 0 });
+    n++;
+  }
+  return n;
+}

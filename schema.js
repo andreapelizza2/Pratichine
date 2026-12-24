@@ -1,0 +1,121 @@
+// Struttura della scheda, ricavata dalla check list cartacea e dagli audio che la spiegano.
+// tipo: text, tel, email, date, num, area (testo lungo), sn (sì/no), uno (una scelta), piu (più scelte)
+const sn = (k, l, extra) => ({ k, l, t: 'sn', ...extra });
+const tx = (k, l, extra) => ({ k, l, t: 'text', ...extra });
+
+const DOC = [
+  ['d_scia', 'SCIA'],
+  ['d_antincendio', 'Dichiarazione conformità sicurezza antincendio'],
+  ['d_serbatoio', 'Certificazione installazione serbatoio'],
+  ['d_planimetria', 'Planimetria distanze sicurezza autocisterna'],
+  ['d_9860', 'Dichiarazione conformità 37/2008 (9860)'],
+  ['d_7129', 'Dichiarazione conformità 37/2008 (7129 / 7131)'],
+];
+
+export const SOGGETTI = [
+  ['prop', 'Ditta / proprietario'],
+  ['tec', 'Tecnico delegato (procura)'],
+  ['gas', 'Ditta gas rifornimento'],
+  ['add', 'Ditta impianto adduzione (9860)'],
+  ['int', 'Ditta impianto interno (7129 / 7131)'],
+  ['riq', 'Ditta riqualificazione serbatoio'],
+  ['altro', 'Inquilino, vicino di casa o altro'],
+];
+
+export const SEZIONI = [
+  { id: 'pratica', titolo: 'Pratica', gruppi: [
+    { campi: [
+      { k: 'tipo', l: 'Tipo di pratica', t: 'piu', o: ['SCIA', 'Voltura', 'Cambio fornitore', 'Nuovo impianto'], w: 4 },
+      tx('numero', 'Pratica di prevenzione n°'), tx('protocollo', 'N° protocollo'),
+      { k: 'data', l: 'Del', t: 'date' } ] },
+    { titolo: 'Indirizzo', campi: [
+      tx('comune', 'Comune', { w: 2 }), tx('contrada', 'Contrada / frazione', { w: 2 }),
+      tx('via', 'Via / piazza', { w: 3 }), tx('civico', 'N°'),
+      tx('coordinate', 'Coordinate', { w: 4, gps: true, ph: '44.12345, 12.12345' }) ] } ] },
+
+  { id: 'soggetti', titolo: 'Soggetti', gruppi: SOGGETTI.map(([p, titolo]) => ({ titolo, campi: [
+    tx(p + '_cognome', 'Cognome'), tx(p + '_nome', 'Nome'),
+    { k: p + '_tel', l: 'Telefono', t: 'tel' }, { k: p + '_mail', l: 'Mail', t: 'email' },
+    sn(p + '_ci', 'Carta d’identità') ] })) },
+
+  { id: 'bombolone', titolo: 'Bombolone', gruppi: [
+    { campi: [
+      { k: 'b_m3', l: 'Capacità (m³)', t: 'num' }, tx('b_tipo', 'Tipo', { ph: 'C1, C2…' }),
+      tx('b_marca', 'Marca / costruttore'), { k: 'b_anno', l: 'Anno', t: 'num' },
+      tx('b_matricola', 'Matricola'), tx('b_fabbrica', 'Matricola di fabbrica'), tx('b_altre', 'Altre matricole', { w: 2 }),
+      { k: 'b_posa', l: 'Posizione', t: 'uno', o: ['Interrato', 'Fuori terra', 'Ricoperto'], w: 4 },
+      sn('b_radicale', 'Protezione radicale', { w: 2 }), sn('b_comodato', 'In comodato d’uso', { w: 2 }),
+      { k: 'b_note', l: 'Note', t: 'area', w: 4 } ] } ] },
+
+  { id: 'documenti', titolo: 'Documenti', gruppi: [
+    { titolo: 'Analisi dei documenti', righe: true, campi: DOC.flatMap(([k, l]) => [
+      sn(k, l, { doc: 1 }), { k: k + '_data', l: 'Data', t: 'date', di: k, eti: l + ', data' }]) },
+    { campi: [{ k: 'd_note', l: 'Note alla documentazione tecnica', t: 'area', w: 4 }] } ] },
+
+  { id: 'interna', titolo: 'Parte interna', gruppi: [
+    { titolo: 'Al controllo vengono esposte le dichiarazioni 37/2008?', evid: true, righe: true, campi: [
+      sn('i_esposte_9860', 'UNI 9860 (tubo di adduzione)'), sn('i_esposte_7129', 'UNI 7129 / 7131 (impianto interno)') ] },
+    { titolo: 'Impianto interno UNI 7129 / UNI 7131', righe: true, campi: [
+      sn('i_dico', 'Dichiarazione di conformità 37/2008 (di chi ha fatto l’impianto)'),
+      sn('i_rispondenza', 'Rispondenza (di chi ha controllato un impianto non suo)') ] },
+    { titolo: 'Caldaia', campi: [
+      tx('c_modello', 'Modello'), tx('c_costruttore', 'Costruttore'),
+      { k: 'c_anno', l: 'Anno', t: 'num' }, { k: 'c_kw', l: 'kW', t: 'num' } ] },
+    { titolo: 'Piano cottura', campi: [
+      tx('p_modello', 'Modello'), { k: 'p_fuochi', l: 'Quanti fuochi', t: 'num' },
+      { k: 'p_anno', l: 'Anno', t: 'num' }, { k: 'p_kw', l: 'kW', t: 'num' } ] },
+    { titolo: 'Fori di areazione', righe: true, campi: [
+      sn('f_tecnologico', 'C’è il foro nel locale tecnologico'), sn('f_cucina', 'C’è il foro in cucina'),
+      sn('f_stesso', 'Caldaia e piano cottura sono nello stesso locale'), sn('f_fori', 'Ci sono i fori in quel locale') ] },
+    { campi: [{ k: 'i_altri', l: 'Altri utilizzatori (specificare)', t: 'area', w: 4 }] } ] },
+
+  { id: 'sopralluogo', titolo: 'Sopralluogo', gruppi: [
+    { titolo: 'Copritorrino', campi: [
+      { k: 's_copritorrino', l: 'Materiale', t: 'uno', o: ['Metallo', 'Plastica', 'Cemento'], w: 4 } ] },
+    { titolo: 'Attorno al deposito', righe: true, campi: [
+      sn('s_equipotenziali', 'Equipotenziali'), sn('s_lucchetti', 'Lucchetti'), sn('s_picchetti', 'Picchetti'),
+      sn('s_coperchio', 'Coperchio in plastica del serbatoio'), sn('s_fioriere', 'Fioriere / cordoli'), sn('s_alberi', 'Alberi'),
+      sn('s_estintori', 'Estintori') ] },
+    { campi: [
+      tx('s_estintori_note', 'Note estintori', { w: 3 }), { k: 's_recinzione', l: 'Altezza recinzione (m)', t: 'num' },
+      { k: 's_cartelli', l: 'Cartelli', t: 'piu', o: ['Usurati', 'Non presenti', 'Mancano scritte'], w: 4 },
+      { k: 's_note', l: 'Note al sopralluogo', t: 'area', w: 4 } ] } ] },
+];
+
+export const CAMPI = SEZIONI.flatMap(s => s.gruppi.flatMap(g => g.campi.map(c => ({ ...c, sez: s.titolo, gruppo: g.titolo || '' }))));
+export const DOCUMENTI = CAMPI.filter(c => c.doc);
+const PER_CHIAVE = new Map(CAMPI.map(c => [c.k, c]));
+
+// Tiene solo campi noti e del tipo giusto: i dati possono arrivare da un file importato o dal foglio Google.
+export function pulisci(d) {
+  const out = {};
+  for (const [k, v] of Object.entries(d && typeof d === 'object' ? d : {})) {
+    const c = PER_CHIAVE.get(k);
+    if (!c) continue;
+    if (c.t === 'piu') { const a = Array.isArray(v) ? c.o.filter(o => v.includes(o)) : []; if (a.length) out[k] = a; }
+    else if (c.t === 'sn') { if (v === 'si' || v === 'no') out[k] = v; }
+    else if (c.t === 'uno') { if (c.o.includes(v)) out[k] = v; }
+    else if (c.t === 'date') { if (/^\d{4}-\d\d-\d\d$/.test(v)) out[k] = v; }
+    else if (typeof v === 'string' && v !== '') out[k] = v.slice(0, 5000);
+  }
+  return out;
+}
+
+export function testo(c, v) {
+  if (v == null || v === '') return '';
+  if (c.t === 'sn') return v === 'si' ? 'Sì' : 'No';
+  if (c.t === 'piu') return v.join(', ');
+  if (c.t === 'date') return v.split('-').reverse().join('/');
+  return v;
+}
+
+export const intestazione = c => [c.sez, c.gruppo, c.eti || c.l].filter(Boolean).join(' - ');
+
+// Cosa va chiesto al tecnico: documenti segnati "No" e collaudo decennale senza riscontro.
+export function richieste(d, anno = new Date().getFullYear()) {
+  const r = DOCUMENTI.filter(c => d[c.k] === 'no' && !(c.k === 'd_7129' && d.i_rispondenza === 'si'))
+    .map(c => c.k === 'd_7129' ? c.l + ' o dichiarazione di rispondenza' : c.l);
+  const a = Number(d.b_anno);
+  if (a > 1900 && anno - a >= 10 && !d.riq_cognome && !d.riq_nome) r.push(`Riqualificazione (collaudo decennale) del serbatoio, anno ${a}`);
+  return r;
+}
