@@ -261,6 +261,7 @@ export function pulisciImpegno(d) {
   out.avvisi = [...new Set((Array.isArray(d?.avvisi) ? d.avvisi : []).filter(m => Number.isInteger(m) && m >= 5 && m <= MAX_AVVISO))].sort((x, y) => x - y).slice(0, 5);
   out.fatto = d?.fatto === true;
   if (d?.visita === true && out.pratica) out.visita = true; // sopralluogo programmato: entra nel giro del giorno
+  if (out.visita && Number.isInteger(d.ordine) && d.ordine > 0 && d.ordine < 100) out.ordine = d.ordine; // ordine delle tappe scelto a mano
   return out;
 }
 // I 106 Comandi, come in FireOps (db/comandi.json).

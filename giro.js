@@ -54,7 +54,12 @@ export function consiglia(m, giorni, nuova, sede = null) {
     .sort((a, b) => a.piu - b.piu || a.data.localeCompare(b.data));
 }
 
+// Google Maps accetta al massimo 9 tappe intermedie: i giri più lunghi si dividono in più collegamenti.
 export function linkMappe(punti, sede) {
-  const t = punti.map(p => p.join(',')), da = sede ? sede.join(',') : null, a = da || t.pop();
-  return 'https://www.google.com/maps/dir/?' + new URLSearchParams({ api: '1', ...(da ? { origin: da } : {}), destination: a, ...(t.length ? { waypoints: t.join('|') } : {}), travelmode: 'driving' });
+  const giro = [...(sede ? [sede] : [null]), ...punti, ...(sede ? [sede] : [])].map(p => p && p.join(',')), l = []; // null: si parte da dove si è
+  for (let i = 0; i < giro.length - 1; i += 10) {
+    const [da, ...t] = giro.slice(i, i + 11), a = t.pop();
+    l.push('https://www.google.com/maps/dir/?' + new URLSearchParams({ api: '1', ...(da ? { origin: da } : {}), destination: a, ...(t.length ? { waypoints: t.join('|') } : {}), travelmode: 'driving' }));
+  }
+  return l;
 }

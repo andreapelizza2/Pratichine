@@ -110,6 +110,7 @@ function sincronizza(muto, approva) {
     finally {
       inCorso = null; stato();
       if (rotta() === 'calendario') disegnaCalendario();
+      else if (rotta() === 'itinerario' && !bloccato && !itin?.tocco && prima !== versioni()) disegnaItinerario();
       // L'elenco mostra subito quello che è arrivato, senza togliere il cursore dalla ricerca.
       else if ($('scheda-elenco') && !bloccato) { if (prima !== versioni()) document.activeElement?.id === 'cerca' ? righe() : disegnaElenco(); }
       else if ($('impegni') && aperta && st.pratiche.get(aperta.id) === aperta) impegniPratica();
@@ -377,7 +378,7 @@ function impegno(i, iniziale = {}) {
     if (!v.cosa) { errore.textContent = 'Scrivi di cosa si tratta.'; $('i-cosa').focus(); return; }
     if (!v.data) { errore.textContent = 'Scegli il giorno.'; $('i-data').focus(); return; }
     dlg.close();
-    await scriviImpegno({ ...i, d: { ...v, visita: d.visita, avvisi: avv, fatto: d.fatto, ...cambi } });
+    await scriviImpegno({ ...i, d: { ...v, visita: d.visita, ordine: v.data === d.data ? d.ordine : undefined, avvisi: avv, fatto: d.fatto, ...cambi } });
     avviso(cambi.fatto ? 'Impegno chiuso.' : 'Impegno salvato.');
   };
   const pr = st.vive().sort((a, b) => titolo(a).localeCompare(titolo(b), 'it', { numeric: true }));
@@ -516,7 +517,7 @@ async function programma(p) {
     if (!data.value) { errore.textContent = 'Scegli il giorno.'; return data.focus(); }
     if (data.value < oggi()) { errore.textContent = 'Il giorno è già passato.'; return data.focus(); }
     dlg.close();
-    await scriviImpegno(v ? { ...v, d: { ...v.d, data: data.value, ora: ora.value } } : st.nuovoImpegno({ cosa: 'Sopralluogo', data: data.value, ora: ora.value, pratica: p.id, visita: true, avvisi: [1440] }));
+    await scriviImpegno(v ? { ...v, d: { ...v.d, data: data.value, ora: ora.value, ordine: v.d.data === data.value ? v.d.ordine : undefined } } : st.nuovoImpegno({ cosa: 'Sopralluogo', data: data.value, ora: ora.value, pratica: p.id, visita: true, avvisi: [1440] }));
     dopoProgramma();
     avviso(`Sopralluogo programmato: ${dataBreve(data.value)}.`, ['Vedi il giro', () => { mostraGiorno(data.value); rotta() === 'calendario' ? disegnaCalendario() : location.hash = 'calendario'; }]);
   };
@@ -546,37 +547,126 @@ async function programma(p) {
 }
 function dopoProgramma() { if ($('programma')) $('programma').replaceWith(rigaProgramma()); if (rotta() === 'calendario') disegnaCalendario(); }
 
+// Strada di un giro. `con`: [{ i, p }], tutte con il punto. Se l'ordine è stato scelto a mano resta quello, altrimenti si cerca il più corto.
+const aMano = l => l.some(x => x.i.d.ordine);
+const perOrdine = l => [...l].sort((a, b) => (a.i.d.ordine || 99) - (b.i.d.ordine || 99));
+async function calcola(con, casa, manuale) {
+  const m = await distanze([...(casa ? [casa] : []), ...con.map(x => puntoDi(x.p))]);
+  const s = casa ? 0 : null, primo = casa ? 1 : 0, tutte = con.map((_, i) => i + primo), somma = (t, giro) => giro.reduce((n, x, i) => i ? n + t[giro[i - 1]][x] : 0, 0);
+  // Al contrario la strada è quasi la stessa: se così si rispettano gli orari concordati, si gira al contrario.
+  const inOrdine = t => t.map(t => con[t - primo].i?.d.ora).filter(Boolean).every((o, i, l) => !i || o >= l[i - 1]);
+  let g = ordina(m.m, tutte, s);
+  const minima = g.m;
+  if (manuale) { const giro = casa ? [0, ...tutte, 0] : tutte; g = { tappe: tutte, giro, m: somma(m.m, giro) }; }
+  else if (!inOrdine(g.tappe)) {
+    const giro = [...g.giro].reverse(), tappe = [...g.tappe].reverse(), m2 = somma(m.m, giro);
+    if (inOrdine(tappe) && m2 <= g.m * 1.05) g = { tappe, giro, m: m2 };
+  }
+  const circa = m.strada ? '' : 'circa ';
+  return { fila: g.tappe.map(t => con[t - primo]), metri: g.m, minima, strada: m.strada, orari: inOrdine(g.tappe),
+    salto: i => { const da = g.giro[g.giro.indexOf(g.tappe[i]) - 1]; return da === undefined ? '' : `${circa}${distanza(m.m[da][g.tappe[i]])} dal punto prima`; },
+    rientro: casa ? circa + distanza(m.m[g.tappe.at(-1)][0]) : '',
+    totale: n => [h('b', null, circa + distanza(g.m)), `, ${tempo(somma(m.s, g.giro) / 60)} di strada più ${tempo(DURATA * n)} di sopralluoghi.`, ...(m.strada ? [] : [' Stima in linea d’aria: il servizio delle strade non risponde.'])] };
+}
+const apriMappe = (fila, casa) => { const l = linkMappe(fila.map(x => puntoDi(x.p)), casa);
+  return l.map((href, i) => h('a', { class: 'bott primo', href, target: '_blank', rel: 'noopener noreferrer' }, 'Apri in Google Maps' + (l.length > 1 ? `, parte ${i + 1}` : ''))); };
+const mancaSede = () => h('p', { class: 'sugg' }, 'Manca la sede di partenza. ', h('a', { href: '#area' }, 'Impostala nel profilo'));
+const troppe = n => n > MASSIMO && h('p', { class: 'manca' }, `${quante(n)}: più di ${MASSIMO} in una mattina difficilmente ci stanno.`);
+const fonte = strada => h('p', { class: 'muto' }, strada ? 'Distanze di OSRM su dati OpenStreetMap, con coordinate arrotondate.' : '');
+
 // Giro del giorno scelto nel calendario. Prima l'elenco, poi l'ordine migliore quando arrivano le distanze.
 function giroDel(data) {
-  const l = visiteDel(data).map(i => ({ i, p: st.pratiche.get(i.d.pratica) }));
+  const l = perOrdine(visiteDel(data).map(i => ({ i, p: st.pratiche.get(i.d.pratica) })));
   if (!l.length) return '';
-  const casa = sede(), con = l.filter(x => puntoDi(x.p)), senza = l.filter(x => !puntoDi(x.p)), nomeSede = st.profilo().sede || 'Sede';
-  const box = h('div', { class: 'giro', id: 'giro' }), tot = h('p', null, 'Calcolo il giro…'), lista = h('ol', { class: 'tappe' });
+  const casa = sede(), con = l.filter(x => puntoDi(x.p)), senza = l.filter(x => !puntoDi(x.p)), nomeSede = st.profilo().sede || 'Sede', manuale = aMano(l);
+  const box = h('div', { class: 'giro', id: 'giro' }), tot = h('p', null, 'Calcolo il giro…'), lista = h('ol', { class: 'tappe' }), azioni = h('div', { class: 'azioni' }, h('a', { class: 'bott', href: '#itinerario', onclick: () => caricaItinerario(data) }, 'Modifica l’itinerario'));
   const riga = ({ i, p }, prima) => h('li', null, h('a', { href: '#pratica-' + p.id }, h('b', null, nome(p) || titolo(p)), h('span', null, luogo(p) || 'Indirizzo da indicare'), h('span', { class: 'muto' }, [i.d.ora && 'ore ' + i.d.ora, prima].filter(Boolean).join(', '))), contatti(p.d, 'prop', nome(p) || 'il proprietario'));
   lista.append(...con.map(x => riga(x)));
-  box.append(...[h('h2', null, 'Giro del giorno'), l.length > MASSIMO && h('p', { class: 'manca' }, `${quante(l.length)}: più di ${MASSIMO} in una mattina difficilmente ci stanno.`),
-    !casa && h('p', { class: 'sugg' }, 'Manca la sede di partenza. ', h('a', { href: '#area' }, 'Impostala nel profilo')), con.length > 0 && tot, con.length > 0 && lista,
-    senza.length > 0 && h('div', null, h('p', { class: 'verifica' }, 'Fuori dal calcolo: manca il punto sulla mappa.'), h('ul', { class: 'tappe' }, senza.map(x => riga(x))))].filter(Boolean));
-  if (con.length) distanze([...(casa ? [casa] : []), ...con.map(x => puntoDi(x.p))]).then(m => {
+  box.append(...[h('h2', null, 'Giro del giorno'), troppe(l.length), !casa && mancaSede(), con.length > 0 && tot, con.length > 0 && lista,
+    senza.length > 0 && h('div', null, h('p', { class: 'verifica' }, 'Fuori dal calcolo: manca il punto sulla mappa.'), h('ul', { class: 'tappe' }, senza.map(x => riga(x)))), azioni].filter(Boolean));
+  if (con.length) calcola(con, casa, manuale).then(g => {
     if (!box.isConnected) return;
-    const s = casa ? 0 : null, primo = casa ? 1 : 0, oraDi = t => con[t - primo].i.d.ora;
-    let g = ordina(m.m, con.map((_, i) => i + primo), s);
-    // Al contrario la strada è quasi la stessa: se così si rispettano gli orari concordati, si gira al contrario.
-    const inOrdine = t => t.map(oraDi).filter(Boolean).every((o, i, l) => !i || o >= l[i - 1]);
-    if (!inOrdine(g.tappe)) {
-      const giro = [...g.giro].reverse(), tappe = [...g.tappe].reverse(), m2 = giro.reduce((t, x, i) => i ? t + m.m[giro[i - 1]][x] : 0, 0);
-      if (inOrdine(tappe) && m2 <= g.m * 1.05) g = { tappe, giro, m: m2 };
-    }
-    const fila = g.tappe.map(t => con[t - primo]);
-    const strada = g.giro.reduce((t, x, i) => i ? t + m.s[g.giro[i - 1]][x] : 0, 0) / 60, circa = m.strada ? '' : 'circa ';
-    const salto = i => { const qui = g.giro.indexOf(g.tappe[i]), da = g.giro[qui - 1]; return da === undefined ? '' : `${circa}${distanza(m.m[da][g.tappe[i]])} dal punto prima`; };
-    lista.replaceChildren(...[casa && h('li', { class: 'sede' }, `Partenza: ${nomeSede}`), ...fila.map((x, i) => riga(x, salto(i))), casa && h('li', { class: 'sede' }, `Rientro: ${nomeSede}, ${circa}${distanza(m.m[g.tappe.at(-1)][0])}`)].filter(Boolean));
-    tot.replaceChildren(h('b', null, `${circa}${distanza(g.m)}`), `, ${tempo(strada)} di strada più ${tempo(DURATA * l.length)} di sopralluoghi.`, ...(m.strada ? [] : [' Stima in linea d’aria: il servizio delle strade non risponde.']),
-      ...(!inOrdine(g.tappe) ? [h('br'), h('span', { class: 'verifica' }, 'Gli orari concordati seguono un ordine diverso da questo, che è il più corto.')] : []));
-    lista.after(h('div', { class: 'azioni' }, h('a', { class: 'bott primo', href: linkMappe(fila.map(x => puntoDi(x.p)), casa), target: '_blank', rel: 'noopener noreferrer' }, 'Apri il giro in Google Maps')),
-      h('p', { class: 'muto' }, m.strada ? 'Distanze di OSRM su dati OpenStreetMap, con coordinate arrotondate.' : ''));
+    lista.replaceChildren(...[casa && h('li', { class: 'sede' }, `Partenza: ${nomeSede}`), ...g.fila.map((x, i) => riga(x, g.salto(i))), casa && h('li', { class: 'sede' }, `Rientro: ${nomeSede}, ${g.rientro}`)].filter(Boolean));
+    tot.replaceChildren(...g.totale(l.length), ...(manuale ? [' Ordine scelto da te.'] : []),
+      ...(!g.orari ? [h('br'), h('span', { class: 'verifica' }, manuale ? 'Gli orari concordati seguono un ordine diverso da questo.' : 'Gli orari concordati seguono un ordine diverso da questo, che è il più corto.')] : []));
+    azioni.prepend(...apriMappe(g.fila, casa));
+    azioni.after(fonte(g.strada));
   });
   return box;
+}
+
+/* ---------- itinerario ---------- */
+// Si scelgono le pratiche e l'ordine delle tappe. Nel calendario cambia qualcosa solo con "Salva itinerario".
+let itin = null; // { data, tappe: [id delle pratiche], manuale, tocco }
+function caricaItinerario(data) {
+  const l = perOrdine(visiteDel(data).map(i => ({ i })));
+  itin = { data, tappe: l.map(x => x.i.d.pratica), manuale: aMano(l), tocco: false };
+}
+const visitabile = p => p && !p.eliminata && !p.d.cestino && !p.d.conclusa && !p.d.v_esito;
+function disegnaItinerario() {
+  if (!itin?.tocco) caricaItinerario(itin?.data || visite().map(i => i.d.data).filter(d => d >= oggi()).sort()[0] || oggi());
+  itin.tappe = itin.tappe.filter(id => visitabile(st.pratiche.get(id)));
+  const { data } = itin, casa = sede(), nomeSede = st.profilo().sede || 'Sede', tappe = itin.tappe.map(id => ({ p: st.pratiche.get(id), i: visitaDi(st.pratiche.get(id)) }));
+  for (const x of tappe) if (x.i?.d.data !== data) x.i = null; // l'orario di un altro giorno qui non vale
+  const altre = inCorsoOra().filter(p => visitabile(p) && !itin.tappe.includes(p.id)), via = visiteDel(data).filter(i => !itin.tappe.includes(i.d.pratica));
+  const cambia = (t, manuale = itin.manuale) => { Object.assign(itin, { tappe: t, manuale, tocco: true }); disegnaItinerario(); };
+  const con = tappe.filter(x => puntoDi(x.p)), senza = tappe.filter(x => !puntoDi(x.p));
+  const tot = h('p', { id: 'it-totale' }, 'Calcolo la strada…'), lista = h('ol', { class: 'tappe' }), mappe = h('div', { class: 'azioni' }), coda = h('div');
+  const dati = (p, sotto) => h('a', { href: '#pratica-' + p.id }, h('b', null, nome(p) || titolo(p)), h('span', null, luogo(p) || 'Indirizzo da indicare'), h('span', { class: 'muto' }, sotto || ''));
+  const chi = p => nome(p) || titolo(p), icona = (t, eti, f, spento) => h('button', { type: 'button', class: 'icona', 'aria-label': eti, title: eti, disabled: !!spento, onclick: f }, t);
+  const togli = p => icona('✕', 'Togli ' + chi(p), () => { cambia(itin.tappe.filter(x => x !== p.id)); $('it-tappe').focus(); });
+  const fuoco = eti => { const x = [...$('itinerario').querySelectorAll('.icona:enabled')].find(b => b.ariaLabel === eti); x?.focus({ preventScroll: true }); return x; };
+  // Da qui in poi conta l'ordine che si vede, che può essere quello calcolato.
+  const sposta = (fila, da, a) => { const t = fila.map(x => x.p.id); t.splice(a, 0, t.splice(da, 1)[0]); cambia([...t, ...senza.map(x => x.p.id)], true);
+fuoco((a < da ? 'Sposta prima ' : 'Sposta dopo ') + chi(fila[da].p)) || fuoco((a < da ? 'Sposta dopo ' : 'Sposta prima ') + chi(fila[da].p)); };
+  const mostra = (fila, g) => lista.replaceChildren(...[casa && h('li', { class: 'sede' }, `Partenza: ${nomeSede}`),
+    ...fila.map((x, i) => h('li', null, dati(x.p, [x.i?.d.ora && 'ore ' + x.i.d.ora, g?.salto(i)].filter(Boolean).join(', ')), h('span', { class: 'sposta' },
+      icona('↑', 'Sposta prima ' + chi(x.p), () => sposta(fila, i, i - 1), !i), icona('↓', 'Sposta dopo ' + chi(x.p), () => sposta(fila, i, i + 1), i === fila.length - 1), togli(x.p)))),
+    casa && h('li', { class: 'sede' }, `Rientro: ${nomeSede}${g ? ', ' + g.rientro : ''}`)].filter(Boolean));
+  mostra(con);
+  const altriGiorni = [...Map.groupBy(visite().filter(i => i.d.data >= oggi()), i => i.d.data)].sort(([a], [b]) => a.localeCompare(b));
+  vista.replaceChildren(h('section', { class: 'corpo', id: 'itinerario' }, h('h1', null, 'Itinerario'), h('p', null, 'Scegli le pratiche da visitare e l’ordine delle tappe, poi apri il percorso in Google Maps.'),
+    h('div', { class: 'griglia' }, h('div', { class: 'campo w2' }, h('label', { for: 'it-data' }, 'Giorno'), h('input', { id: 'it-data', type: 'date', min: oggi(), value: data, onchange: e => {
+      const v = e.target.value; if (!v) return;
+      // Le tappe scelte e non ancora salvate restano: cambia solo il giorno.
+      if (itin.tocco && itin.tappe.length) itin.data = v; else caricaItinerario(v);
+      disegnaItinerario(); $('it-data').focus(); } }))),
+    altriGiorni.length > 0 && h('div', { class: 'giorni-consigliati', id: 'it-giorni' }, altriGiorni.map(([g, v]) => h('button', { type: 'button', 'aria-pressed': String(g === data), onclick: () => { caricaItinerario(g); disegnaItinerario(); } }, h('b', null, dataBreve(g)), h('span', null, quante(v.length))))),
+    h('h2', { id: 'it-tappe', tabindex: '-1' }, 'Tappe'), troppe(tappe.length), !casa && mancaSede(),
+    !tappe.length && h('p', { class: 'vuoto' }, altre.length ? 'Ancora nessuna tappa. Aggiungile dall’elenco qui sotto.' : 'Non ci sono pratiche da visitare.'),
+    con.length > 0 && [tot, lista],
+    senza.length > 0 && [h('p', { class: 'verifica' }, 'Fuori dal percorso: manca il punto sulla mappa. Aprile e segnalo.'), h('ul', { class: 'tappe' }, senza.map(x => h('li', null, dati(x.p), h('span', { class: 'sposta' }, togli(x.p)))))],
+    mappe, via.length > 0 && h('p', { class: 'verifica' }, `Salvando, ${via.length === 1 ? 'esce' : 'escono'} dal programma di questo giorno: ${via.map(i => chi(st.pratiche.get(i.d.pratica))).join(', ')}.`),
+    itin.tocco && (tappe.length > 0 || via.length > 0) && h('div', { class: 'azioni salva' }, bott(`Salva itinerario per ${dataBreve(data)}`, salvaItinerario, 'primo'), bott('Annulla le modifiche', () => { caricaItinerario(data); disegnaItinerario(); })), coda,
+    altre.length > 0 && [h('h2', null, 'Aggiungi una tappa'), h('ul', { class: 'tappe', id: 'it-altre' }, altre.map(p => { const v = visitaDi(p);
+      return h('li', null, dati(p, v ? `già in programma ${dataBreve(v.d.data)}` : ''), bott('Aggiungi', () => cambia([...itin.tappe, p.id]))); }))]));
+  if (con.length) calcola(con, casa, itin.manuale).then(g => {
+    if (!lista.isConnected) return;
+    const eti = lista.contains(document.activeElement) && document.activeElement.ariaLabel;
+    mostra(g.fila, g);
+    if (eti) fuoco(eti);
+    const piu = g.metri - g.minima;
+    tot.replaceChildren(...g.totale(tappe.length), ...(itin.manuale ? [piu > 500 ? ` È ${distanza(piu)} più lungo dell’ordine migliore.` : ' È già l’ordine più corto.'] : con.length > 1 ? [' Ordine più corto.'] : []),
+      ...(!g.orari ? [h('br'), h('span', { class: 'verifica' }, 'Gli orari concordati seguono un ordine diverso da questo.')] : []));
+    mappe.replaceChildren(...apriMappe(g.fila, casa), ...(itin.manuale && piu > 500 ? [bott('Usa l’ordine migliore', () => { cambia(itin.tappe, false); $('it-tappe').focus(); })] : []));
+    coda.replaceChildren(fonte(g.strada));
+  });
+}
+async function salvaItinerario() {
+  const { data, manuale } = itin, tappe = [...itin.tappe];
+  if (data < oggi()) return avviso('Il giorno è già passato: scegline un altro.');
+  try {
+    for (const i of visiteDel(data)) if (!tappe.includes(i.d.pratica)) await st.scrivi(st.tocca({ ...i, eliminata: true, d: {} }));
+    for (const [n, id] of tappe.entries()) {
+      const v = visitaDi(st.pratiche.get(id)), ordine = manuale ? n + 1 : undefined;
+      if (!v) await st.scrivi(st.tocca(st.nuovoImpegno({ cosa: 'Sopralluogo', data, pratica: id, visita: true, avvisi: [1440], ordine })));
+      else if (v.d.data !== data || v.d.ordine !== ordine) await st.scrivi(st.tocca({ ...v, d: st.nuovoImpegno({ ...v.d, data, ora: v.d.data === data ? v.d.ora : '', ordine }).d }));
+    }
+  } catch { return avviso('Salvataggio non riuscito: lo spazio del dispositivo potrebbe essere pieno.'); }
+  itin.tocco = false;
+  inviaTraPoco(); stato();
+  if (rotta() === 'itinerario') disegnaItinerario();
+  avviso('Itinerario salvato nel calendario.', ['Vedi il giorno', () => { mostraGiorno(data); location.hash = 'calendario'; }]);
 }
 // Sotto il calendario: giorni che hanno già sopralluoghi e pratiche ancora senza data.
 function giriInProgramma() {
@@ -1208,10 +1298,11 @@ function disegna() {
     else if (aperta?.id === id && !p) disegnaScheda();
     else { history.replaceState(null, '', '#elenco'); disegnaElenco(); }
   } else if (r === 'calendario') disegnaCalendario();
+  else if (r === 'itinerario') disegnaItinerario();
   else if (r === 'area') { disegnaArea(); sceltaImpronta(); }
   else if (r === 'accesso') disegnaAccesso();
   else disegnaElenco();
-  for (const a of document.querySelectorAll('nav a')) a.hash.slice(1) === (['area', 'calendario'].includes(r) ? 'calendario' : r === 'accesso' ? r : 'elenco') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  for (const a of document.querySelectorAll('nav a')) a.hash.slice(1) === (['area', 'calendario'].includes(r) ? 'calendario' : ['accesso', 'itinerario'].includes(r) ? r : 'elenco') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
 }
 addEventListener('hashchange', async () => { await salvaOra(); disegna(); scrollTo(0, 0); vista.focus({ preventScroll: true }); });
 
