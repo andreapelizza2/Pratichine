@@ -1,0 +1,5 @@
+<resources>
+    <color name="fondo">#1a1312</color>
+    <bool name="chiaro">false</bool>
+    <style name="Base" parent="android:Theme.Material.NoActionBar" />
+</resources>

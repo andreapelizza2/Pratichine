@@ -54,6 +54,15 @@ Ognuno sceglie il proprio turno e il proprio salto, che restano nella scheda **T
 
 Gli impegni stanno nella scheda **Impegni**. Le notifiche le mostra l'app Android; dal sito si vede il calendario, senza avvisi.
 
+## App Android
+
+La cartella `android/` contiene un'app che apre questo sito e mostra gli avvisi degli impegni come notifiche proprie, anche da chiusa e dopo un riavvio del telefono. Il sito si aggiorna da solo dentro l'app: serve un APK nuovo solo se cambia `android/`.
+
+- **Notifiche:** a ogni modifica il sito passa all'app l'elenco degli avvisi futuri (`ponte.js`). Un impegno inserito su un altro dispositivo viene notificato solo dopo che l'app è stata aperta e si è sincronizzata.
+- **Accesso Google:** Google lo blocca nelle app che mostrano un sito, quindi lo fa Android. Nello stesso progetto Google Cloud dell'ID client web serve un secondo client, di tipo **Android**, con pacchetto `it.pratichine.app` e l'impronta SHA-1 della chiave di firma. Il suo ID non va scritto da nessuna parte.
+- **Impronta:** se il telefono ha un blocco schermo, l'app chiede impronta, volto o PIN all'apertura e quando si rientra dopo più di un minuto. Si spegne dall'area personale. È un blocco dell'app sul telefono: non sostituisce l'accesso con l'account.
+- **APK:** GitHub Actions lo compila e lo prova su un telefono emulato a ogni modifica. Esce senza firma. Si firma a parte con `apksigner`, sempre con la stessa chiave, che **non va messa nel repository**. Prima di ogni nuova consegna aumenta `versionCode` in `android/app/build.gradle`.
+
 ## File
 
 | File | Contenuto |
@@ -64,6 +73,7 @@ Gli impegni stanno nella scheda **Impegni**. Le notifiche le mostra l'app Androi
 | `turni.js` | Turni e salti dei Vigili del Fuoco |
 | `accesso.js`, `blocco.js` | Accesso con Firebase e blocco con impronta |
 | `foglio.js`, `google/Codice.gs` | Sincronizzazione con il foglio |
+| `ponte.js`, `android/` | App Android |
 | `sw.js` | Uso senza connessione |
 | `esempi.js` | Esempi inventati, usati solo nelle anteprime |
 | `icons/` | Logo |

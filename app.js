@@ -3,6 +3,7 @@ import * as st from './store.js';
 import * as fg from './foglio.js';
 import * as ac from './accesso.js';
 import * as bl from './blocco.js';
+import * as ponte from './ponte.js';
 import { servizio } from './turni.js';
 
 const $ = id => document.getElementById(id);
@@ -163,6 +164,39 @@ function statoTesto() {
 }
 function stato() { document.querySelectorAll('.stato').forEach(e => { e.textContent = statoTesto(); }); }
 
+/* ---------- notifiche dell'app Android ---------- */
+// L'app riceve l'elenco completo a ogni modifica e tiene lei le sveglie, anche da chiusa.
+let attesaAvvisi = null, permesso = true, blocco = '';
+function mandaAvvisi() {
+  clearTimeout(attesaAvvisi); attesaAvvisi = null;
+  const lista = st.impegni().filter(i => !i.d.fatto && i.d.data).flatMap(i => {
+    const d = i.d, p = praticaDi(i), dove = d.luogo || (p && luogo(p)), inizio = new Date(`${d.data}T${d.ora || '09:00'}`).getTime();
+    return d.avvisi.map(m => ({ id: i.id, quando: inizio - m * 60000, inizio, titolo: [d.cosa, p && fg.etichetta(p.d)].filter(Boolean).join(' · '),
+      testo: [aParole(d.data, { weekday: 'long', day: 'numeric', month: 'long' }) + (d.ora ? ', ore ' + d.ora : ''), dove].filter(Boolean).join(' · '),
+      pagina: p ? 'pratica-' + p.id : 'calendario' }));
+  }).filter(a => a.quando > Date.now());
+  ponte.manda('avvisi', { lista });
+}
+if (ponte.app) {
+  st.osserva(() => { clearTimeout(attesaAvvisi); attesaAvvisi = setTimeout(mandaAvvisi, 300); });
+  document.addEventListener('visibilitychange', () => document.hidden && attesaAvvisi && mandaAvvisi());
+  ponte.ascolta('stato', m => {
+    if (permesso === m.notifiche && blocco === m.blocco) return;
+    permesso = m.notifiche; blocco = m.blocco;
+    if (rotta() === 'calendario') disegnaCalendario(); else if ($('blocco')) $('blocco').replaceWith(bloccoApp()); else if ($('impegni')) impegniPratica();
+  });
+  ponte.ascolta('messaggio', m => avviso(m.testo));
+}
+
+// L'app chiede l'impronta quando si apre. Le app della versione 1.0 non hanno questa funzione.
+function bloccoApp() {
+  const box = h('div', { id: 'blocco', hidden: !blocco }, h('h2', null, 'Impronta'));
+  if (blocco === 'assente') box.append(h('p', null, 'Per proteggere l’app imposta prima un’impronta o un PIN nelle impostazioni del telefono.'));
+  else box.append(h('p', null, blocco === 'attivo' ? 'All’apertura l’app chiede l’impronta, il volto o il PIN del telefono.' : 'L’app si apre senza chiedere l’impronta.'),
+    bott(blocco === 'attivo' ? 'Non chiedere più' : 'Chiedi l’impronta', () => ponte.manda('blocco', { attivo: blocco !== 'attivo' })));
+  return box;
+}
+
 /* ---------- dati derivati ---------- */
 const conta = n => n === 1 ? '1 pratica' : n + ' pratiche';
 const nome = p => nomeDi(p.d);
@@ -320,7 +354,9 @@ function impegniPratica() {
     }, 'primo')), h('p', { class: 'muto' }, notifiche()));
 }
 function notifiche() {
-  return ac.nellApp ? 'Le notifiche arrivano da questa app, su questo telefono.' : 'Le notifiche arrivano sul telefono con l’app Android Pratichine. Qui vedi il calendario.';
+  if (!ponte.app) return 'Le notifiche arrivano sul telefono con l’app Android Pratichine. Qui vedi il calendario.';
+  return permesso ? h('span', null, 'Le notifiche arrivano da questa app, anche quando è chiusa. ', bott('Prova una notifica', () => ponte.manda('prova')))
+    : h('span', { class: 'manca' }, 'Le notifiche sono spente: l’app non può avvisarti. ', bott('Attiva le notifiche', () => ponte.manda('permesso')));
 }
 // Le due parti dell'area personale.
 const parti = r => h('div', { class: 'schede parti' }, [['calendario', 'Calendario'], ['area', conto || !fg.configurato ? 'Account e dati' : 'Accedi o registrati']]
@@ -447,7 +483,7 @@ function disegnaScheda() {
   vista.replaceChildren(h('div', { class: 'scheda-testa' }, h('h1', { id: 'titolo' }), h('p', { id: 'riassunto', class: 'riassunto' }),
     h('div', { class: 'schede', id: 'schede' }, SEZIONI.map(s => h('a', { href: '#', 'data-s': s.id, onclick: e => { e.preventDefault(); apriSezione(s.id); scrollTo(0, 0); } }, s.titolo)))),
     h('div', { class: 'corpo' }, h('div', { id: 'sezione' }), h('div', { class: 'azioni' },
-      !cornice && bott('Stampa la scheda', () => { stampa(aperta); print(); }), bott('Elimina pratica', elimina, 'via'))));
+      !cornice && bott('Stampa la scheda', () => { stampa(aperta); ponte.app ? ponte.manda('stampa', { nome: titolo(aperta) }) : print(); }), bott('Elimina pratica', elimina, 'via'))));
   apriSezione(sezione);
 }
 async function elimina() {
@@ -473,6 +509,7 @@ function stampa(p) {
 
 /* ---------- area personale ---------- */
 function scarica(nomeFile, tipo, contenuto) {
+  if (ponte.app) return ponte.scarica(nomeFile, tipo, contenuto);
   const url = URL.createObjectURL(new Blob([contenuto], { type: tipo }));
   h('a', { href: url, download: nomeFile }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -502,10 +539,11 @@ let invito = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); invito = e; if (rotta() === 'area') disegna(); });
 addEventListener('appinstalled', () => { invito = null; if (rotta() === 'area') disegna(); });
 function disegnaArea() {
-  const installata = matchMedia('(display-mode: standalone)').matches;
+  const installata = ponte.app || matchMedia('(display-mode: standalone)').matches;
   const accesso = datiAccesso();
   vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Area personale'), parti('area'), h('div', { class: 'area' },
     h('div', null, h('h2', null, 'Account'), accesso, fg.inAttesa.length > 0 && iscritti()),
+    ponte.app && bloccoApp() || '',
     h('div', null, h('h2', null, 'Installa l’app'), installata ? h('p', null, 'L’app è già installata su questo dispositivo.')
       : invito ? [h('p', null, 'Aggiungi Pratichine alle app del dispositivo. Funziona anche senza connessione.'), bott('Installa', async () => { const i = invito; invito = null; await i.prompt(); disegna(); }, 'primo')]
       : h('p', null, 'In Chrome apri il menu e scegli “Installa app” o “Aggiungi a schermata Home”. Su iPhone, in Safari, usa Condividi e poi “Aggiungi alla schermata Home”.')),
