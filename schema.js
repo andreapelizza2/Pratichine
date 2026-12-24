@@ -29,7 +29,7 @@ export const SEZIONI = [
       tx('numero', 'Pratica di prevenzione n°'), tx('protocollo', 'N° protocollo'),
       { k: 'data', l: 'Del', t: 'date' } ] },
     { titolo: 'Indirizzo', campi: [
-      tx('comune', 'Comune', { w: 2 }), tx('contrada', 'Contrada / frazione', { w: 2 }),
+      tx('comune', 'Comune', { w: 2, elenco: true, ph: 'Scrivi le prime lettere' }), tx('contrada', 'Contrada / frazione', { w: 2 }),
       tx('via', 'Via / piazza', { w: 3 }), tx('civico', 'N°'),
       tx('coordinate', 'Coordinate', { w: 4, gps: true, ph: '44.12345, 12.12345' }) ] } ] },
 

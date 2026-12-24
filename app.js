@@ -429,11 +429,74 @@ function campo(c) {
   const val = aperta.d[c.k] || '', oninput = e => modifica(c.k, e.target.value.trim());
   const el = c.t === 'area' ? h('textarea', { id, oninput }, val)
     : h('input', { id, oninput, value: val, placeholder: c.ph, autocomplete: 'off', type: c.t === 'num' ? 'text' : c.t, inputmode: c.t === 'num' ? 'decimal' : null });
+  if (c.elenco) return h('div', { class: cls }, h('label', { for: id }, c.l), sceltaComune(el));
   return h('div', { class: cls }, h('label', { for: id }, c.l), c.gps ? h('div', { class: 'conbott' }, el,
-    !cornice && bott('Usa la mia posizione', () => posizione(el)), bott('Apri la mappa', () => mappa(el.value)))
+    !cornice && bott('Usa la mia posizione', () => posizione(el)), !cornice && bott('Scegli sulla mappa', () => scegliPunto(el)), bott('Apri in Google Maps', () => mappa(el.value)))
     : c.t === 'tel' ? h('div', { class: 'conbott' }, el, !cornice && bott('Chiama', () => el.value.trim() ? h('a', { href: 'tel:' + el.value.replace(/[^\d+]/g, '') }).click() : avviso('Scrivi prima il numero.'))) : el);
 }
 function suggerimento() { const s = $('sugg'); if (s) s.hidden = aperta.d.s_copritorrino !== 'Metallo'; }
+// Elenco dei comuni che si apre mentre si scrive. Prima quelli del Comando scelto nel profilo.
+function sceltaComune(el) {
+  const lista = h('ul', { class: 'tendina', id: el.id + '-lista', role: 'listbox', 'aria-label': 'Comuni', hidden: true });
+  const nota = h('p', { class: 'muto', hidden: true }, 'Questo nome non è nell’elenco dei comuni: controllalo.');
+  let dati = null, voci = [], qui = -1;
+  const chiudi = () => { lista.hidden = true; qui = -1; el.setAttribute('aria-expanded', 'false'); el.removeAttribute('aria-activedescendant'); };
+  const metti = c => { el.value = c.voce; modifica('comune', c.voce); nota.hidden = true; chiudi(); };
+  const mostra = async () => {
+    dati ??= await import('./comuni.js').catch(() => null);
+    if (!dati || document.activeElement !== el) return;
+    const q = norm(el.value.trim()), mie = dati.provinceDi(st.profilo().comando), mia = c => mie.includes(c.sigla);
+    const inizia = c => norm(c.voce).startsWith(q), ordina = l => [...l.filter(mia), ...l.filter(c => !mia(c))];
+    voci = !q ? dati.COMUNI.filter(mia) : [...ordina(dati.COMUNI.filter(inizia)), ...ordina(dati.COMUNI.filter(c => !inizia(c) && norm(c.voce).includes(q)))].slice(0, 50);
+    qui = -1;
+    lista.replaceChildren(...voci.map((c, i) => h('li', { role: 'option', id: `${lista.id}-${i}`, 'aria-selected': 'false', onclick: () => metti(c) }, c.voce)));
+    if (!voci.length) return chiudi();
+    lista.hidden = false; lista.scrollTop = 0; el.setAttribute('aria-expanded', 'true');
+  };
+  const vai = n => {
+    lista.children[qui]?.setAttribute('aria-selected', 'false');
+    qui = (n + voci.length) % voci.length;
+    lista.children[qui].setAttribute('aria-selected', 'true');
+    lista.children[qui].scrollIntoView({ block: 'nearest' });
+    el.setAttribute('aria-activedescendant', lista.children[qui].id);
+  };
+  for (const [k, v] of Object.entries({ role: 'combobox', 'aria-expanded': 'false', 'aria-autocomplete': 'list', 'aria-controls': lista.id })) el.setAttribute(k, v);
+  lista.addEventListener('mousedown', e => e.preventDefault()); // il campo resta attivo mentre si sceglie
+  el.addEventListener('focus', () => { el.select(); mostra(); });
+  el.addEventListener('input', mostra);
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Escape') return chiudi();
+    if (lista.hidden) { if (e.key === 'ArrowDown') mostra(); return; }
+    if (e.key === 'ArrowDown') vai(qui + 1); else if (e.key === 'ArrowUp') vai(qui < 0 ? -1 : qui - 1);
+    else if (e.key === 'Enter' && qui >= 0) metti(voci[qui]); else return;
+    e.preventDefault();
+  });
+  el.addEventListener('blur', () => {
+    chiudi();
+    const q = norm(el.value.trim());
+    if (!q || !dati) { nota.hidden = true; return; }
+    const uguali = dati.COMUNI.filter(c => norm(c.voce) === q || norm(c.nome) === q), mie = dati.provinceDi(st.profilo().comando);
+    const c = uguali.length > 1 ? uguali.find(x => mie.includes(x.sigla)) : uguali[0];
+    if (c && el.value !== c.voce) metti(c);
+    nota.hidden = uguali.length > 0;
+  });
+  return h('div', { class: 'contendina' }, el, lista, nota);
+}
+const leggiPunto = v => {
+  const m = /^\s*(-?\d{1,2}[.,]\d+)\s*[,;\s]\s*(-?\d{1,3}[.,]\d+)\s*$/.exec(v || '');
+  return m && [m[1], m[2]].map(x => Number(x.replace(',', '.')));
+};
+async function scegliPunto(el) {
+  const p = aperta, vicina = p.d.comune && st.vive().find(x => x.id !== p.id && x.d.comune === p.d.comune && leggiPunto(x.d.coordinate));
+  let m;
+  try { m = await import('./mappa.js'); } catch { return avviso('La mappa non è disponibile. Controlla la connessione.'); }
+  const punto = await m.scegli({ dialogo: $('dialogo'), h, bott, avviso, titolo: luogo(p) || 'Punto dell’impianto',
+    punto: leggiPunto(el.value), vicino: vicina && leggiPunto(vicina.d.coordinate) }).catch(e => avviso(e.message));
+  if (!punto || aperta !== p || !el.isConnected) return;
+  el.value = punto.map(x => x.toFixed(5)).join(', ');
+  modifica('coordinate', el.value);
+  avviso('Punto inserito.');
+}
 function posizione(el) {
   if (!navigator.geolocation) return avviso('Questo dispositivo non fornisce la posizione.');
   avviso('Cerco la posizione…');
