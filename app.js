@@ -462,7 +462,11 @@ function sceltaComune(el) {
   };
   for (const [k, v] of Object.entries({ role: 'combobox', 'aria-expanded': 'false', 'aria-autocomplete': 'list', 'aria-controls': lista.id })) el.setAttribute(k, v);
   lista.addEventListener('mousedown', e => e.preventDefault()); // il campo resta attivo mentre si sceglie
-  el.addEventListener('focus', () => { el.select(); mostra(); });
+  el.addEventListener('focus', () => {
+    el.select(); mostra();
+    // Sul telefono porta il campo in alto, così la tastiera non copre l'elenco.
+    if (innerWidth < 760) setTimeout(() => document.activeElement === el && el.parentNode.scrollIntoView({ block: 'start', behavior: 'smooth' }), 300);
+  });
   el.addEventListener('input', mostra);
   el.addEventListener('keydown', e => {
     if (e.key === 'Escape') return chiudi();
