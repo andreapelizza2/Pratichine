@@ -34,7 +34,8 @@ const js = codice => new Promise((ok, ko) => {
     const m = JSON.parse(e.data);
     if (m.id !== id) return;
     clearTimeout(t); ws.removeEventListener('message', f);
-    m.result.exceptionDetails ? ko(new Error(m.result.exceptionDetails.exception?.description)) : ok(m.result.result.value);
+    if (m.error) ko(new Error(m.error.message)); // per esempio la pagina è cambiata nel frattempo
+    else m.result.exceptionDetails ? ko(new Error(m.result.exceptionDetails.exception?.description)) : ok(m.result.result.value);
   });
   ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: `(async()=>{${codice}})()`, awaitPromise: true, returnByValue: true } }));
 });
