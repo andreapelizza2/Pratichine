@@ -1,6 +1,8 @@
 import { SEZIONI, CAMPI, DOCUMENTI, testo, intestazione, richieste, avviso as quando, nome as nomeDi, luogo as luogoDi, SUGGERITI, MAX_AVVISO } from './schema.js';
 import * as st from './store.js';
 import * as fg from './foglio.js';
+import * as ac from './accesso.js';
+import * as bl from './blocco.js';
 
 const $ = id => document.getElementById(id);
 const vista = $('vista');
@@ -46,40 +48,45 @@ function ricorda(c) {
   try { c ? localStorage.setItem('pr-conto', JSON.stringify(c)) : localStorage.removeItem('pr-conto'); } catch { /* idem */ }
 }
 
-// Chiamata da Google quando l'accesso è riuscito, anche in automatico.
+// Chiamata dopo ogni accesso riuscito, con email o con Google.
 async function entrato(u) {
+  if (!u.verificata) return disegna(); // l'area personale chiede di confermare l'email
   try {
     await salvaOra();
-    if (conto?.sub !== u.sub) {
-      if (conto && st.daSincronizzare().length)
-        throw new Error(`Ci sono modifiche di ${conto.email} non ancora inviate. Rientra con quell’account, oppure esci.`);
-      const ospiti = (await st.leggi(st.OSPITE)).filter(p => !p.eliminata);
-      ricorda(u);
+    const prima = conto;
+    if (prima?.sub !== u.sub) {
+      if (prima && st.daSincronizzare().length)
+        throw new Error(`Ci sono modifiche di ${prima.email} non ancora inviate. Rientra con quell’account, oppure esci.`);
+      const ospiti = prima ? [] : (await st.leggi(st.OSPITE)).filter(p => !p.eliminata);
+      if (prima) { await st.svuota(prima.sub); fg.dimentica(prima.sub); bl.disattiva(); aperta = null; }
+      ricorda({ sub: u.sub, email: u.email, nome: u.nome });
       await st.usaConto(u.sub);
       if (ospiti.length && await chiedi('Pratiche su questo dispositivo',
-        'Ci sono dati inseriti prima dell’accesso. Vuoi spostarli nella tua area personale?',
-        [['Sposta', 'si', 'primo']])) {
+        'Ci sono dati inseriti prima dell’accesso. Vuoi spostarli nella tua area personale?', [['Sposta', 'si', 'primo']])) {
         await st.unisci(ospiti.map(({ conto: _, ...p }) => p), false);
         await st.svuota(st.OSPITE);
       }
-    } else ricorda(u);
+    }
+    bloccato = false; document.body.classList.remove('bloccato');
     await sincronizza(rotta() !== 'area');
-  } catch (e) { fg.scollega(); avviso(e.message); }
-  if (!rotta().startsWith('pratica-')) disegna();
+  } catch (e) { ac.esci(); avviso(e.message); }
+  if (!rotta().startsWith('pratica-') || !$('titolo')) disegna();
 }
+// Anche per l'app Android, che chiede l'account Google per conto suo.
+self.pratichineGoogle = t => ac.entraGoogle(t).then(entrato).catch(e => avviso(e.message));
 
 let inCorso = null, ripeti = false;
-function sincronizza(muto) {
+function sincronizza(muto, approva) {
   if (inCorso) { ripeti = true; return inCorso; }
   inCorso = (async () => {
     try {
-      do { ripeti = false; await fg.sincronizza(); } while (ripeti);
+      do { ripeti = false; await fg.sincronizza(approva); approva = undefined; } while (ripeti);
       if (!muto) avviso('Pratiche sincronizzate con il foglio Google.');
     } catch (e) { if (!muto) avviso(e.message); }
     finally {
       inCorso = null; stato();
       if (rotta() === 'calendario') disegnaCalendario();
-      else if ($('impegni') && st.pratiche.get(aperta.id) === aperta) impegniPratica();
+      else if ($('impegni') && aperta && st.pratiche.get(aperta.id) === aperta) impegniPratica();
       // La scheda aperta è stata aggiornata da un altro dispositivo: si mostra la versione nuova.
       if (!attesa && aperta && rotta() === 'pratica-' + aperta.id && st.pratiche.has(aperta.id) && st.pratiche.get(aperta.id) !== aperta) disegna();
     }
@@ -87,7 +94,7 @@ function sincronizza(muto) {
   return inCorso;
 }
 async function premiSincronizza() {
-  if (!fg.collegato()) return avviso('Prima rientra con Google.');
+  if (!fg.collegato()) return avviso('Prima rientra con il tuo account.');
   await salvaOra();
   await sincronizza();
   if (!rotta().startsWith('pratica-')) disegna();
@@ -102,10 +109,12 @@ async function esci() {
     [[n ? 'Esci e perdi le modifiche' : 'Esci', 'si', n ? 'via' : 'primo']]);
   if (!r) return;
   await inCorso;
-  fg.scollega();
+  ac.esci();
+  bl.disattiva();
   await st.svuota(conto.sub);
   fg.dimentica(conto.sub);
   ricorda(null);
+  bloccato = false; document.body.classList.remove('bloccato');
   await st.usaConto(st.OSPITE);
   disegna();
 }
@@ -129,7 +138,7 @@ async function salvaOra() {
   if (qui && qui !== aperta && qui.agg > aperta.agg) return;
   try { await st.scrivi(aperta); } catch { avviso('Salvataggio non riuscito: lo spazio del dispositivo potrebbe essere pieno.'); }
   stato();
-  // Numero, nome o indirizzo compaiono negli eventi del calendario: se cambiano, si aggiornano anche quelli.
+  // Numero, ditta e luogo compaiono anche nelle righe degli impegni sul foglio: se cambiano, si aggiornano.
   if (base !== firma(aperta)) {
     base = firma(aperta);
     for (const i of st.impegni()) if (i.d.pratica === aperta.id && !i.d.fatto) await st.scrivi(st.tocca({ ...i }));
@@ -137,7 +146,7 @@ async function salvaOra() {
   inviaTraPoco();
 }
 let base = '';
-const firma = p => JSON.stringify([fg.etichetta(p.d), fg.recapiti(p.d), p.d.coordinate]);
+const firma = p => JSON.stringify([fg.etichetta(p.d), luogo(p)]);
 function inviaTraPoco() {
   if (fg.collegato()) { clearTimeout(attesaInvio); attesaInvio = setTimeout(() => sincronizza(true), 4000); }
 }
@@ -310,11 +319,7 @@ function impegniPratica() {
     }, 'primo')), h('p', { class: 'muto' }, notifiche()));
 }
 function notifiche() {
-  if (cornice || !fg.configurato) return 'Le notifiche sul telefono si attivano quando il sito è collegato a Google.';
-  if (!conto) return 'Per ricevere le notifiche sul telefono entra con Google dall’area personale.';
-  if (fg.calendario === 'no') return 'Questo account vede il calendario qui, ma le notifiche arrivano solo al proprietario del foglio.';
-  if (fg.calendario && fg.calendario !== 'si') return 'Google Calendar non è stato aggiornato: ' + fg.calendario + ' Si riprova alla prossima sincronizzazione.';
-  return 'Le notifiche arrivano da Google Calendar, nel calendario “Pratichine”: sul telefono serve l’app con questo stesso account.';
+  return ac.nellApp ? 'Le notifiche arrivano da questa app, su questo telefono.' : 'Le notifiche arrivano sul telefono con l’app Android Pratichine. Qui vedi il calendario.';
 }
 function disegnaCalendario() {
   const g = oggi(), ev = st.impegni();
@@ -477,16 +482,9 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); invito = e; i
 addEventListener('appinstalled', () => { invito = null; if (rotta() === 'area') disegna(); });
 function disegnaArea() {
   const installata = matchMedia('(display-mode: standalone)').matches;
-  const accesso = conto
-    ? [h('p', null, h('b', null, conto.nome), h('br'), conto.email), h('p', { class: 'stato' }, statoTesto()),
-      h('div', { class: 'azioni' }, fg.collegato() && bott('Sincronizza ora', premiSincronizza, 'primo'), bott('Esci', esci)),
-      !fg.collegato() && h('div', null, h('p', { class: 'sugg' }, 'Per sincronizzare rientra con Google.'), h('div', { id: 'google' }))]
-    : fg.configurato && !cornice
-      ? [h('p', null, 'Entra con Google per ritrovare le stesse pratiche su telefono e computer. Vengono salvate nel foglio Google “Pratichine”, e ognuno vede solo le proprie.'),
-        h('div', { id: 'google' })]
-      : [h('p', null, 'L’accesso con Google non è ancora attivo. Per ora le pratiche restano solo su questo dispositivo.')];
+  const accesso = datiAccesso();
   vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Area personale'), h('div', { class: 'area' },
-    h('div', null, h('h2', null, 'Account'), accesso),
+    h('div', null, h('h2', null, 'Account'), accesso, fg.inAttesa.length > 0 && iscritti()),
     h('div', null, h('h2', null, 'Installa l’app'), installata ? h('p', null, 'L’app è già installata su questo dispositivo.')
       : invito ? [h('p', null, 'Aggiungi Pratichine alle app del dispositivo. Funziona anche senza connessione.'), bott('Installa', async () => { const i = invito; invito = null; await i.prompt(); disegna(); }, 'primo')]
       : h('p', null, 'In Chrome apri il menu e scegli “Installa app” o “Aggiungi a schermata Home”. Su iPhone, in Safari, usa Condividi e poi “Aggiungi alla schermata Home”.')),
@@ -498,14 +496,100 @@ function disegnaArea() {
     h('div', null, h('h2', null, 'Dove sono i dati'), h('p', null, 'Le pratiche non finiscono mai su GitHub, dove c’è solo il codice del sito. Una copia resta su questo dispositivo per lavorare senza connessione: proteggilo con un blocco schermo ed esci dall’account sui computer condivisi.')))));
 }
 
-function bottoneGoogle() {
-  const b = $('google');
-  if (b) fg.prepara(entrato).then(() => b.isConnected && fg.bottone(b)).catch(e => { b.textContent = e.message; });
+function datiAccesso() {
+  if (cornice || !fg.configurato) return [h('p', null, 'L’accesso non è ancora attivo. Per ora le pratiche restano solo su questo dispositivo.')];
+  const u = ac.utente();
+  if (ac.collegato() && u && !u.verificata) return [
+    h('p', null, 'Ti abbiamo mandato un’email a ', h('b', null, u.email), '. Apri il link per confermare l’indirizzo, poi torna qui. Se non la trovi, guarda nella posta indesiderata.'),
+    h('div', { class: 'azioni' }, bott('Ho confermato', async () => {
+      try { await ac.prendiGettone(true); if (ac.utente().verificata) return entrato(ac.utente()); avviso('L’email non risulta ancora confermata.'); } catch (e) { avviso(e.message); disegna(); }
+    }, 'primo'), bott('Rimanda l’email', () => ac.confermaEmail().then(() => avviso('Email inviata.')).catch(e => avviso(e.message))),
+    bott('Annulla', () => { ac.esci(); disegna(); }))];
+  if (!conto) return [h('p', null, 'Entra per ritrovare le stesse pratiche su telefono e computer. Vengono salvate nel foglio Google “Pratichine”, e ognuno vede solo le proprie.'), modulo()];
+  return [h('p', null, ...(conto.nome !== conto.email ? [h('b', null, conto.nome), h('br')] : []), conto.email), h('p', { class: 'stato' }, statoTesto()),
+    fg.permesso === 'attesa' && h('p', { class: 'sugg' }, 'Iscrizione in attesa di approvazione. Le pratiche restano su questo dispositivo finché non viene approvata.'),
+    h('div', { class: 'azioni' }, ac.collegato() && bott('Sincronizza ora', premiSincronizza, 'primo'), bott('Esci', esci)),
+    ac.collegato() ? h('div', { id: 'impronta' }) : h('div', null, h('p', { class: 'sugg' }, 'Per sincronizzare rientra con il tuo account.'), modulo(conto.email))];
 }
+
+// Accesso, registrazione e password dimenticata in un solo modulo.
+let registrazione = false;
+function modulo(email = '') {
+  const errore = h('p', { class: 'manca', role: 'alert' }), box = h('div', { class: 'modulo' });
+  const mostraModulo = (e = email) => {
+    const mail = h('input', { id: 'a-email', name: 'email', type: 'email', autocomplete: 'username', value: e, required: true });
+    const pass = h('input', { id: 'a-pass', name: 'password', type: 'password', autocomplete: registrazione ? 'new-password' : 'current-password', required: true });
+    const invia = h('button', { type: 'submit', class: 'primo' }, registrazione ? 'Registrati' : 'Accedi');
+    const google = h('div', { class: 'google' });
+    const prova = async fn => { errore.textContent = ''; invia.disabled = true; try { await fn(); } catch (x) { errore.textContent = x.message; } invia.disabled = false; };
+    box.replaceChildren(h('form', { novalidate: true, onsubmit: ev => {
+      ev.preventDefault();
+      const m = mail.value.trim();
+      if (!/^\S+@\S+\.\S+$/.test(m)) { errore.textContent = 'Scrivi la tua email.'; return mail.focus(); }
+      if (!pass.value || (registrazione && pass.value.length < 8)) { errore.textContent = registrazione ? 'Scegli una password di almeno 8 caratteri.' : 'Scrivi la password.'; return pass.focus(); }
+      prova(async () => entrato(await (registrazione ? ac.registra : ac.entra)(m, pass.value)));
+    } },
+      h('div', { class: 'campo' }, h('label', { for: 'a-email' }, 'Email'), mail),
+      h('div', { class: 'campo' }, h('label', { for: 'a-pass' }, registrazione ? 'Password, almeno 8 caratteri' : 'Password'), pass),
+      h('label', { class: 'spunta' }, h('input', { type: 'checkbox', onchange: ev => { pass.type = ev.target.checked ? 'text' : 'password'; } }), 'Mostra la password'),
+      errore, h('div', { class: 'azioni' }, invia, bott(registrazione ? 'Ho già un account' : 'Crea un account', () => { registrazione = !registrazione; errore.textContent = ''; mostraModulo(mail.value); })),
+      !registrazione && h('button', { type: 'button', class: 'testo', onclick: () => {
+        const m = mail.value.trim();
+        if (!m) { errore.textContent = 'Scrivi prima la tua email qui sopra.'; return mail.focus(); }
+        prova(async () => { await ac.dimenticata(m); avviso('Se l’email è registrata, riceverai un link per scegliere una nuova password.'); });
+      } }, 'Password dimenticata?')), h('p', { class: 'muto' }, 'Oppure'), google);
+    ac.pulsanteGoogle(google, self.pratichineGoogle);
+  };
+  mostraModulo();
+  return box;
+}
+
+function iscritti() {
+  const rispondi = (email, si) => sincronizza(false, { email, si }).then(disegna);
+  return h('div', { class: 'evid iscritti' }, h('h3', null, 'Iscritti da approvare'), fg.inAttesa.map(m => h('div', { class: 'campo' }, h('span', null, m),
+    h('div', { class: 'azioni' }, bott('Approva', () => rispondi(m, true), 'primo'), bott('Rifiuta', () => rispondi(m, false))))));
+}
+
+/* ---------- blocco con impronta ---------- */
+let bloccato = bl.attivo() && !!conto && !cornice, uscito = 0;
+async function sceltaImpronta() {
+  const box = $('impronta');
+  if (!box || !(bl.attivo() || await bl.disponibile()) || !box.isConnected) return;
+  box.replaceChildren(h('p', { class: 'muto' }, bl.attivo() ? 'Il sito chiede l’impronta quando lo riapri.' : 'Puoi chiedere l’impronta (o il volto, o il PIN del dispositivo) ogni volta che riapri il sito.'),
+    bott(bl.attivo() ? 'Togli il blocco con impronta' : 'Attiva l’impronta', async () => {
+      if (bl.attivo()) bl.disattiva();
+      else try { await bl.attiva(conto.email); avviso('Impronta attivata su questo dispositivo.'); } catch { avviso('Impronta non attivata.'); }
+      sceltaImpronta();
+    }));
+}
+async function blocca() {
+  await salvaOra();
+  bloccato = true;
+  if ($('dialogo').open) $('dialogo').close('');
+  $('stampa').replaceChildren(); $('avviso').replaceChildren();
+  disegna();
+}
+async function sblocca() {
+  try { await bl.sblocca(); } catch { return avviso('Non sbloccato. Riprova, oppure entra con il tuo account.'); }
+  bloccato = false; document.body.classList.remove('bloccato');
+  disegna();
+}
+function disegnaBlocco() {
+  document.body.classList.add('bloccato');
+  const altro = h('div');
+  vista.replaceChildren(h('section', { class: 'corpo chiuso' }, h('img', { src: 'icons/logo.svg', alt: '', width: 96, height: 96 }), h('h1', null, 'Pratichine è bloccato'),
+    h('p', null, conto.email), h('div', { class: 'azioni' }, bott('Sblocca con impronta', sblocca, 'primo'),
+      bott('Entra con il tuo account', () => altro.replaceChildren(modulo(conto.email)))), altro));
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) uscito = Date.now();
+  else if (!bloccato && conto && bl.attivo() && uscito && Date.now() - uscito > 60000) blocca().then(sblocca);
+});
 
 /* ---------- navigazione ---------- */
 const rotta = () => location.hash.slice(1) || 'elenco';
 function disegna() {
+  if (bloccato) return disegnaBlocco();
   const r = rotta();
   if (r === 'nuova') { aperta = st.nuova(); sezione = 'pratica'; history.replaceState(null, '', '#pratica-' + aperta.id); disegnaScheda(); }
   else if (r.startsWith('pratica-')) {
@@ -514,7 +598,7 @@ function disegna() {
     else if (aperta?.id === id && !p) disegnaScheda();
     else { history.replaceState(null, '', '#elenco'); disegnaElenco(); }
   } else if (r === 'calendario') disegnaCalendario();
-  else if (r === 'area') { disegnaArea(); bottoneGoogle(); }
+  else if (r === 'area') { disegnaArea(); sceltaImpronta(); }
   else disegnaElenco();
   for (const a of document.querySelectorAll('nav a')) a.hash.slice(1) === (['area', 'calendario'].includes(r) ? r : 'elenco') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
 }
@@ -524,5 +608,7 @@ await st.avvia();
 await st.usaConto(conto?.sub || st.OSPITE);
 if (cornice && !st.pratiche.size) await (await import('./esempi.js')).aggiungi(st);
 disegna();
-if (fg.configurato && !cornice) fg.prepara(entrato).then(() => conto && fg.rientra()).catch(() => {});
+if (bloccato) sblocca();
+// Accesso rimasto attivo: si riparte da soli, senza chiedere nulla.
+if (fg.collegato() && !cornice) ac.prendiGettone().then(() => ac.utente().verificata && conto ? sincronizza(true) : null).catch(() => {}).then(() => { if (rotta() === 'area') disegna(); });
 if ('serviceWorker' in navigator && !cornice) navigator.serviceWorker.register('sw.js').catch(() => {});

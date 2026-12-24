@@ -124,7 +124,7 @@ export function richieste(d, anno = new Date().getFullYear()) {
 
 // Impegni: visite, scadenze e promemoria, legati a una pratica oppure no.
 export const SUGGERITI = ['Visita', 'Integrazioni da ricevere', 'Controllo documenti', 'Collaudo decennale serbatoio', 'Telefonare al proprietario'];
-export const MAX_AVVISO = 40320; // 4 settimane, limite di Google Calendar
+export const MAX_AVVISO = 40320; // 4 settimane
 export function pulisciImpegno(d) {
   const t = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', out = {};
   out.cosa = t(d?.cosa, 200) || 'Impegno';
