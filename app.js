@@ -3,6 +3,7 @@ import * as st from './store.js';
 import * as fg from './foglio.js';
 import * as ac from './accesso.js';
 import * as bl from './blocco.js';
+import { servizio } from './turni.js';
 
 const $ = id => document.getElementById(id);
 const vista = $('vista');
@@ -321,6 +322,25 @@ function impegniPratica() {
 function notifiche() {
   return ac.nellApp ? 'Le notifiche arrivano da questa app, su questo telefono.' : 'Le notifiche arrivano sul telefono con l’app Android Pratichine. Qui vedi il calendario.';
 }
+// Le due parti dell'area personale.
+const parti = r => h('div', { class: 'schede parti' }, [['calendario', 'Calendario'], ['area', conto || !fg.configurato ? 'Account e dati' : 'Accedi o registrati']]
+  .map(([v, t]) => h('a', { href: '#' + v, 'aria-current': v === r && 'page' }, t)));
+
+const NOMI = { giorno: ['Diurno', 'In servizio di giorno, 8:00-20:00'], notte: ['Notturno', 'In servizio di notte, 20:00-8:00'] };
+const turnoDi = d => { const p = st.profilo(); return servizio(d, p.turno, p.salto); };
+const giornaliero = () => st.profilo().turno === 'G';
+const nomeTurno = s => s.salto ? 'Salto' : giornaliero() ? 'Servizio' : NOMI[s.fascia][0];
+const descriviTurno = s => !s ? 'Libero dal servizio' : s.salto ? `Salto turno: niente servizio ${s.fascia === 'giorno' ? 'di giorno' : 'di notte'}` : giornaliero() ? 'In servizio, giornaliero' : NOMI[s.fascia][1];
+function sceltaTurno() {
+  const p = st.profilo();
+  const cambia = async d => { await st.salvaProfilo({ ...p, ...d }); inviaTraPoco(); disegnaCalendario(); $(d.turno === undefined ? 't-salto' : 't-turno').focus(); };
+  const voce = (id, eti, val, voci, su, spento) => h('div', { class: 'campo' }, h('label', { for: id }, eti),
+    h('select', { id, disabled: spento, onchange: e => su(e.target.value) }, voci.map(([v, t]) => h('option', { value: v, selected: v === val }, t))));
+  return h('div', { class: 'turno' },
+    voce('t-turno', 'Il tuo turno', p.turno, [['', 'Da scegliere'], ...['A', 'B', 'C', 'D'].map(x => [x, 'Turno ' + x]), ['G', 'Giornaliero, lun-ven']], v => cambia({ turno: v })),
+    voce('t-salto', 'Il tuo salto', p.salto, [['', p.turno === 'G' ? 'Non previsto' : 'Da scegliere'], ...[1, 2, 3, 4, 5, 6, 7, 8].map(x => [String(x), p.turno && p.turno !== 'G' ? p.turno + x : String(x)])], v => cambia({ salto: v }), !p.turno || p.turno === 'G'),
+    h('p', { class: 'muto' }, p.turno ? 'I turni si vedono qui sotto, insieme ai tuoi impegni.' : 'Scegli turno e salto per vederli nel calendario.'));
+}
 function disegnaCalendario() {
   const g = oggi(), ev = st.impegni();
   mese ??= g.slice(0, 7);
@@ -329,17 +349,18 @@ function disegnaCalendario() {
   const celle = Array.from({ length: Math.ceil((primo + quanti) / 7) * 7 }, (_, i) => {
     const n = i - primo + 1;
     if (n < 1 || n > quanti) return h('span');
-    const d = iso(a, m - 1, n), qui = ev.filter(e => e.d.data === d);
-    return h('button', { type: 'button', 'data-g': d, class: d === g && 'oggi', 'aria-pressed': String(giorno === d),
-      'aria-label': aParole(d, { day: 'numeric', month: 'long' }) + (qui.length ? ', ' + qui.map(e => e.d.cosa).join(', ') : ''),
+    const d = iso(a, m - 1, n), s = turnoDi(d), qui = ev.filter(e => e.d.data === d);
+    return h('button', { type: 'button', 'data-g': d, class: [d === g && 'oggi', s && (s.salto ? 'salto' : s.fascia)].filter(Boolean).join(' ') || null, 'aria-pressed': String(giorno === d),
+      'aria-label': aParole(d, { day: 'numeric', month: 'long' }) + (s ? ', ' + descriviTurno(s) : '') + (qui.length ? ', ' + qui.map(e => e.d.cosa).join(', ') : ''),
       onclick: () => { giorno = giorno === d ? null : d; disegnaCalendario(); document.querySelector(`[data-g="${d}"]`)?.focus(); } },
-      h('b', null, String(n)), qui.slice(0, 2).map(e => h('span', { class: 'ev' + (e.d.fatto ? '' : daChiudere(e) ? ' tardi' : ' attivo') }, (e.d.ora ? e.d.ora + ' ' : '') + e.d.cosa)), qui.length > 2 && h('span', { class: 'ev' }, '+' + (qui.length - 2)));
+      h('b', null, String(n)), s && h('span', { class: 'serv' }, nomeTurno(s)), qui.slice(0, 2).map(e => h('span', { class: 'ev' + (e.d.fatto ? '' : daChiudere(e) ? ' tardi' : ' attivo') }, (e.d.ora ? e.d.ora + ' ' : '') + e.d.cosa)), qui.length > 2 && h('span', { class: 'ev' }, '+' + (qui.length - 2)));
   });
   const lista = giorno ? ev.filter(e => e.d.data === giorno) : ev.filter(e => !e.d.fatto);
-  vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Calendario'), h('div', { class: 'mese' },
+  vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Area personale'), parti('calendario'), sceltaTurno(), h('div', { class: 'mese' },
     bott('Mese prima', sposta(-1)), h('h2', null, aParole(mese + '-01', { month: 'long', year: 'numeric' })), bott('Mese dopo', sposta(1))),
     h('div', { class: 'giorni' }, ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'].map(x => h('span', { class: 'muto' }, x)), celle),
     h('h2', null, giorno ? aParole(giorno, { weekday: 'long', day: 'numeric', month: 'long' }) : 'In programma'),
+    giorno && st.profilo().turno && h('p', null, descriviTurno(turnoDi(giorno))) || '',
     lista.length ? voci(lista) : h('p', { class: 'vuoto' }, giorno ? 'Niente in programma.' : 'Niente in programma. Puoi aggiungere visite, scadenze e promemoria per qualsiasi giorno, anche senza una pratica.'),
     h('div', { class: 'azioni' }, bott(giorno ? 'Nuovo impegno in questo giorno' : 'Nuovo impegno', () => impegno(null, giorno ? { data: giorno } : {}), 'primo')),
     h('p', { class: 'muto' }, notifiche())));
@@ -483,7 +504,7 @@ addEventListener('appinstalled', () => { invito = null; if (rotta() === 'area') 
 function disegnaArea() {
   const installata = matchMedia('(display-mode: standalone)').matches;
   const accesso = datiAccesso();
-  vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Area personale'), h('div', { class: 'area' },
+  vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Area personale'), parti('area'), h('div', { class: 'area' },
     h('div', null, h('h2', null, 'Account'), accesso, fg.inAttesa.length > 0 && iscritti()),
     h('div', null, h('h2', null, 'Installa l’app'), installata ? h('p', null, 'L’app è già installata su questo dispositivo.')
       : invito ? [h('p', null, 'Aggiungi Pratichine alle app del dispositivo. Funziona anche senza connessione.'), bott('Installa', async () => { const i = invito; invito = null; await i.prompt(); disegna(); }, 'primo')]
@@ -600,7 +621,7 @@ function disegna() {
   } else if (r === 'calendario') disegnaCalendario();
   else if (r === 'area') { disegnaArea(); sceltaImpronta(); }
   else disegnaElenco();
-  for (const a of document.querySelectorAll('nav a')) a.hash.slice(1) === (['area', 'calendario'].includes(r) ? r : 'elenco') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  for (const a of document.querySelectorAll('nav a')) a.hash.slice(1) === (['area', 'calendario'].includes(r) ? 'calendario' : 'elenco') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
 }
 addEventListener('hashchange', async () => { await salvaOra(); disegna(); scrollTo(0, 0); vista.focus({ preventScroll: true }); });
 

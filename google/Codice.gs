@@ -10,6 +10,7 @@ const FIREBASE_API_KEY = 'INCOLLA_QUI_LA_CHIAVE_FIREBASE';
 const APPROVAZIONE = true;
 
 const TECNICHE = ['ID', 'Versione', 'Ricevuta', 'Eliminata', 'Dati']; // colonne nascoste
+const TIPI = ['impegno', 'profilo']; // il resto sono pratiche
 const VISIBILI = ['Account', 'Ultima modifica'];
 
 /** Da eseguire una volta a mano: crea le schede e chiede le autorizzazioni. */
@@ -29,6 +30,7 @@ function prepara() {
   if (riga < 0) aggiungiUtente_(io, 'proprietario'); else u.getRange(riga + 2, 2).setValue('proprietario');
   foglio_('Pratiche');
   foglio_('Impegni');
+  foglio_('Turni');
   cerca_('prova'); // fa chiedere a Google il permesso di contattare Firebase
 }
 
@@ -62,10 +64,10 @@ function gestisci_(c) {
   const lucchetto = LockService.getScriptLock();
   lucchetto.waitLock(20000);
   try {
-    const schede = [apri_('Pratiche', email), apri_('Impegni', email)];
-    const ultimo = Math.max(schede[0].ultimo, schede[1].ultimo), ora = Math.max(Date.now(), ultimo + 1);
+    const schede = [apri_('Pratiche', email), apri_('Impegni', email), apri_('Turni', email)];
+    const ultimo = Math.max(...schede.map(f => f.ultimo)), ora = Math.max(Date.now(), ultimo + 1);
     const accettate = [], daMandare = new Set();
-    arrivo.forEach(p => scrivi_(schede[p.tipo === 'impegno' ? 1 : 0], p, email, ora, accettate, daMandare));
+    arrivo.forEach(p => scrivi_(schede[TIPI.indexOf(p.tipo) + 1], p, email, ora, accettate, daMandare));
 
     const dal = Number(c.dal) || 0, uscita = [], prese = new Set(accettate);
     schede.forEach(f => f.righe.forEach((i, id) => {
@@ -93,7 +95,7 @@ function scrivi_(f, p, email, ora, accettate, daMandare) {
   const { s, tab, testa, col, righe } = f, i = righe.get(p.id), prima = i !== undefined ? tab[i] : null;
   if (prima && Number(prima[col('Versione')]) > p.agg) { daMandare.add(p.id); return; }
   if (prima && Number(prima[col('Versione')]) === p.agg) { accettate.push(p.id); return; }
-  const dati = JSON.stringify({ id: p.id, tipo: p.tipo === 'impegno' ? 'impegno' : undefined, creata: p.creata, agg: p.agg, eliminata: !!p.eliminata, d: p.eliminata ? {} : p.d });
+  const dati = JSON.stringify({ id: p.id, tipo: TIPI.indexOf(p.tipo) >= 0 ? p.tipo : undefined, creata: p.creata, agg: p.agg, eliminata: !!p.eliminata, d: p.eliminata ? {} : p.d });
   if (dati.length > 49000) throw new Error('Una pratica contiene troppo testo.');
   const mostra = p.eliminata ? {} : (p.mostra || {});
   Object.keys(mostra).slice(0, 200).forEach(t => {

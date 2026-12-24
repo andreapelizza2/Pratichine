@@ -136,6 +136,11 @@ export function pulisciImpegno(d) {
   out.fatto = d?.fatto === true;
   return out;
 }
+export const TURNI = ['A', 'B', 'C', 'D', 'G'];
+export const pulisciProfilo = d => {
+  const turno = TURNI.includes(d?.turno) ? d.turno : '';
+  return { turno, salto: turno && turno !== 'G' && /^[1-8]$/.test(d?.salto) ? d.salto : '' };
+};
 export function avviso(m) {
   const [n, uno, tanti] = m % 10080 === 0 ? [m / 10080, 'settimana', 'settimane'] : m % 1440 === 0 ? [m / 1440, 'giorno', 'giorni']
     : m % 60 === 0 ? [m / 60, 'ora', 'ore'] : [m, 'minuto', 'minuti'];

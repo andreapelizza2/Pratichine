@@ -7,5 +7,6 @@ export async function aggiungi(st) {
       d_scia: 'si', d_antincendio: 'si', d_serbatoio: 'no', d_planimetria: 'si', d_9860: 'si', d_7129: 'no', b_anno: '1996', b_tipo: 'C1', tec_cognome: 'Verdi', tec_nome: 'Luca', s_copritorrino: 'Metallo' },
     { tipo: ['Cambio fornitore'], numero: 'ESEMPIO-2', comune: 'Comune di esempio', contrada: 'Frazione Colle', prop_cognome: 'Bianchi', prop_nome: 'Anna', b_m3: '1', b_posa: 'Fuori terra', d_scia: 'si' },
   ]) await st.scrivi(st.tocca({ ...st.nuova(), d }));
+  await st.salvaProfilo({ turno: 'B', salto: '6' });
   await st.scrivi(st.tocca(st.nuovoImpegno({ cosa: 'Visita', data: tra(5), ora: '10:00', pratica: st.vive()[0].id, avvisi: [120, 1440] })));
 }
