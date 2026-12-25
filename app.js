@@ -717,10 +717,11 @@ function campo(c) {
   const val = aperta.d[c.k] || '', oninput = e => modifica(c.k, e.target.value.trim());
   const el = c.t === 'area' ? h('textarea', { id, oninput }, val)
     : h('input', { id, oninput, value: val, placeholder: c.ph, autocomplete: 'off', type: c.t === 'num' ? 'text' : c.t, inputmode: c.t === 'num' ? 'decimal' : null });
+  if (c.gps) el.addEventListener('change', indirizzoDaPunto); // coordinate scritte a mano
   if (c.elenco) return h('div', { class: cls }, h('label', { for: id }, c.l), sceltaComune(el));
   return h('div', { class: cls }, h('label', { for: id }, c.l), c.gps ? h('div', { class: 'conbott' }, el,
-    !cornice && bott('Usa la mia posizione', () => posizione(el)), !cornice && bott('Scegli sulla mappa', () => scegliPunto(el)), bott('Apri in Google Maps', () => mappa(el.value)))
-    : el);
+    !cornice && bott('Usa la mia posizione', () => posizione(el)), !cornice && bott('Scegli sulla mappa', () => scegliPunto(el)), bott('Apri in Google Maps', () => mappa(el.value))) : el,
+    c.gps && !cornice && h('div', { id: 'da-punto', class: 'muto', role: 'status', tabindex: -1 }));
 }
 // Le integrazioni partono da quello che manca: documenti segnati "No" e note rosse non a posto.
 function proponiRichiesta() {
@@ -822,6 +823,42 @@ async function scegliPunto(el) {
   el.value = punto.map(x => x.toFixed(5)).join(', ');
   modifica('coordinate', el.value);
   avviso('Punto inserito.');
+  indirizzoDaPunto();
+}
+// Compila l'indirizzo dal punto. Quello scritto a mano non si tocca: se è diverso, si propone.
+const INDIRIZZO = ['comune', 'contrada', 'via', 'civico'], automatico = new Map();
+async function indirizzoDaPunto() {
+  const { id } = aperta, scritto = aperta.d.coordinate, punto = leggiPunto(scritto);
+  const nota = (...x) => $('da-punto')?.replaceChildren(...x);
+  if (!punto || cornice) return nota();
+  const ancora = () => aperta?.id === id && aperta.d.coordinate === scritto && !aperta.d.conclusa;
+  nota('Cerco l’indirizzo…');
+  let t;
+  try { t = await (await import('./indirizzo.js')).trova(punto); } catch {
+    if (ancora()) nota('Indirizzo non trovato: controlla la connessione. ', h('button', { type: 'button', class: 'testo', onclick: indirizzoDaPunto }, 'Riprova'));
+    return;
+  }
+  if (!ancora()) return;
+  if (!t) return nota('In questo punto non risulta un indirizzo: scrivilo tu.');
+  const uguale = (a, b) => norm(a || '') === norm(b || '');
+  const usa = () => {
+    const d = aperta.d, stessaVia = !d.via || !t.via || uguale(d.via, t.via), stesso = !d.comune || !t.comune || uguale(d.comune, t.comune), auto = automatico.get(id);
+    for (const k of INDIRIZZO) {
+      // Quello che la mappa non sa e che è stato scritto a mano resta, se il posto è lo stesso.
+      if (!t[k] && d[k] && d[k] !== auto?.[k] && stesso && (k !== 'civico' || stessaVia)) continue;
+      if (k === 'contrada' && d[k] && d[k] !== auto?.[k] && stesso) continue;
+      if ((d[k] || '') !== t[k]) modifica(k, t[k]);
+      if ($('c-' + k)) $('c-' + k).value = t[k];
+    }
+    automatico.set(id, t);
+    nota(t.via && t.civico ? 'Indirizzo preso dal punto. Controlla via e civico, puoi correggerli.' : t.via ? 'Indirizzo preso dal punto. Il civico non risulta: scrivilo tu.' : 'Comune preso dal punto. La via non risulta: scrivila tu.',
+      ' Dati ', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, '© OpenStreetMap'));
+  };
+  const d = aperta.d, auto = automatico.get(id);
+  const diverso = ['comune', 'via', 'civico'].some(k => d[k] && t[k] && !uguale(d[k], t[k]) && d[k] !== auto?.[k]);
+  if (!diverso) return usa();
+  nota('Dal punto risulta: ', h('b', null, luogo({ d: t })), '. ', h('button', { type: 'button', class: 'testo', onclick: () => { if (!ancora()) return; usa(); $('da-punto')?.focus({ preventScroll: true }); } }, 'Usa questo indirizzo'),
+    ' Dati ', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, '© OpenStreetMap'));
 }
 // Tiene la lettura migliore: la prima del telefono è spesso imprecisa.
 function gps() {
@@ -881,6 +918,7 @@ function posizione(el) {
     el.value = c.latitude.toFixed(5) + ', ' + c.longitude.toFixed(5);
     modifica('coordinate', el.value);
     avviso(`Posizione inserita, precisione circa ${Math.round(c.accuracy)} m.`);
+    if (c.accuracy <= 100) indirizzoDaPunto(); else $('da-punto')?.replaceChildren();
   }, () => avviso('Posizione non disponibile. Controlla il permesso del browser.'), { enableHighAccuracy: true, timeout: 20000 });
 }
 function mappa(v) {

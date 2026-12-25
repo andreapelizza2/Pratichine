@@ -79,6 +79,7 @@ La cartella `android/` contiene un'app che apre questo sito e mostra gli avvisi 
 | `tema.js` | Tema chiaro, scuro o come il dispositivo |
 | `sedi.js` | Nome e posizione delle sedi dei Vigili del fuoco, da FireOps. Dati di partenza © OpenStreetMap (ODbL) |
 | `giro.js` | Giro dei sopralluoghi: ordine più corto o scelto a mano nella pagina Itinerario, giorni consigliati, collegamento a Google Maps. Le distanze arrivano da [OSRM](https://project-osrm.org), a cui si inviano solo coordinate arrotondate a circa 100 m |
+| `indirizzo.js` | Comune, via e civico dal punto scelto sulla mappa, con [Nominatim](https://nominatim.org) (dati © OpenStreetMap), a cui si inviano solo le coordinate. Rispettare le [regole d'uso](https://operations.osmfoundation.org/policies/nominatim/): al massimo una richiesta al secondo, mai ricerche in serie |
 | `regola.js` | Promemoria del DM 14 maggio 2004 (GPL) e DM 8 novembre 2019 (centrali termiche) per la capacità del deposito |
 | `accesso.js`, `blocco.js` | Accesso con Firebase e blocco con impronta |
 | `foglio.js`, `google/Codice.gs` | Sincronizzazione con il foglio |

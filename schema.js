@@ -48,9 +48,9 @@ export const SEZIONI = [
       tx('numero', 'Pratica di prevenzione n°'), tx('protocollo', 'N° protocollo'),
       { k: 'data', l: 'Del', t: 'date' } ] },
     { titolo: 'Indirizzo', campi: [
+      tx('coordinate', 'Coordinate', { w: 4, gps: true, ph: '44.12345, 12.12345' }),
       tx('comune', 'Comune', { w: 2, elenco: true, ph: 'Scrivi le prime lettere' }), tx('contrada', 'Contrada / frazione', { w: 2 }),
-      tx('via', 'Via / piazza', { w: 3 }), tx('civico', 'N°'),
-      tx('coordinate', 'Coordinate', { w: 4, gps: true, ph: '44.12345, 12.12345' }) ] } ] },
+      tx('via', 'Via / piazza', { w: 3 }), tx('civico', 'N°') ] } ] },
 
   { id: 'soggetti', passo: 1, titolo: 'Soggetti', gruppi: SOGGETTI.map(([p, titolo, per]) => ({ titolo, per, campi: [
     tx(p + '_cognome', 'Cognome'), tx(p + '_nome', 'Nome'),
