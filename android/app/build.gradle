@@ -9,7 +9,7 @@ android {
         targetSdk = 36
         versionCode = 3        // aumenta a ogni APK consegnato
         versionName = '1.2'
-        buildConfigField 'String', 'SITO', '"https://praticaprincevvf.github.io/ppi/"'
+        buildConfigField 'String', 'SITO', '"https://praticaprincevvf.github.io/"'
     }
     buildTypes {
         configureEach {
