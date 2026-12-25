@@ -1113,6 +1113,7 @@ function riassunto() {
   $('riassunto').replaceChildren(lampada(aperta.d), h('span', { class: 'muto' }, luogo(aperta) || 'Indirizzo da indicare'), h('span', null, documenti(aperta)), h('span', { class: 'muto' }, 'ID ' + codice(aperta.id)), h('span', { class: 'muto stato' }, statoTesto()));
   $('programma')?.replaceWith(rigaProgramma());
   for (const e of document.querySelectorAll('#sezione .contatti')) e.replaceWith(contatti(aperta.d, e.dataset.chi, SOGGETTI.find(x => x[0] === e.dataset.chi)[1]));
+  for (const e of document.querySelectorAll('[data-chi-e]')) e.textContent = chiSoggetto(e.dataset.chiE);
   $('limiti')?.replaceWith(limiti());
   const b = $('chiedere');
   if (!b) return;
@@ -1144,6 +1145,21 @@ function segnaPassi() {
 const SU = { bozza: () => h('p', { class: 'sugg bozza' }, 'Bozza ricavata dal DM 8 novembre 2019, da far verificare a chi segue le centrali termiche prima di usarla.'),
   verificare: () => { const l = documentiDi(aperta.d).filter(c => aperta.d[c.k] !== 'si'); return l.length ? h('div', { class: 'righe' }, l.map(campo)) : h('p', { class: 'muto' }, 'Tutti i documenti risultano presenti.'); },
   regola: limiti, rosse: () => rosse(false), verifica: () => rosse(true), convalida, scadenza: riquadroScadenza, firma: conclusione, verbale };
+// Ogni soggetto si apre e si chiude da solo. Da chiuso mostra chi è stato scelto; quelli aperti restano aperti finché si lavora sulla stessa pratica.
+const espansi = { pratica: '', chi: new Set() };
+function chiSoggetto(p) {
+  const v = x => aperta.d[p + '_' + x], n = [v('cognome'), v('nome')].filter(Boolean).join(' ');
+  return n ? [n, v('rif')].filter(Boolean).join(' · ') : ['tel', 'mail', 'ci', 'rif'].some(v) ? 'Manca il nome' : 'Da compilare';
+}
+function riquadroSoggetto(g) {
+  const p = g.campi[0].k.split('_')[0];
+  if (espansi.pratica !== aperta.id) { espansi.pratica = aperta.id; espansi.chi.clear(); }
+  return h('fieldset', { class: 'soggetto', 'aria-label': g.titolo },
+    h('details', { open: espansi.chi.has(p), ontoggle: e => espansi.chi[e.target.open ? 'add' : 'delete'](p) },
+      h('summary', null, h('b', null, g.titolo), h('span', { class: 'chi-e muto', 'data-chi-e': p }, chiSoggetto(p))),
+      sceltaContatto(p, g.titolo), h('div', { class: 'griglia sog' }, g.campi.map(campo))),
+    contatti(aperta.d, p, g.titolo));
+}
 function apriSezione(id) {
   const tutte = sezioniDi(aperta.d);
   if (!tutte.some(s => s.id === id)) id = tutte.find(s => s.passo > 1).id; // sezione che non serve più
@@ -1158,8 +1174,8 @@ function apriSezione(id) {
     if (b.dataset.s === id) $('schede').scrollTo({ left: b.offsetLeft - 60 });
   }
   const vai = (t, d) => tutte[i + d] && bott(t + (tutte[i + d].scheda || tutte[i + d].titolo), () => { apriSezione(tutte[i + d].id); scrollTo(0, 0); }, d > 0 ? 'primo' : null);
-  $('sezione').replaceChildren(h('div', { class: 'sezione' }, h('h2', null, s.scheda || s.titolo), id === 'impegni' && [rigaProgramma(), h('h3', null, 'Impegni della pratica'), h('div', { id: 'impegni' })], id === 'documenti' && h('div', { id: 'chiedere', class: 'evid' }), s.gruppi.map(g => h('fieldset', { class: g.evid ? 'evid' : g.su && 'su-' + g.su },
-    g.titolo && h('legend', null, g.titolo, id === 'soggetti' && contatti(aperta.d, g.campi[0].k.split('_')[0], g.titolo)), id === 'soggetti' && sceltaContatto(g.campi[0].k.split('_')[0], g.titolo), g.su ? SU[g.su]() : h('div', { class: g.righe ? 'righe' : 'griglia' + (id === 'soggetti' ? ' sog' : '') }, g.campi.map(campo))))),
+  $('sezione').replaceChildren(h('div', { class: 'sezione' }, h('h2', null, s.scheda || s.titolo), id === 'impegni' && [rigaProgramma(), h('h3', null, 'Impegni della pratica'), h('div', { id: 'impegni' })], id === 'documenti' && h('div', { id: 'chiedere', class: 'evid' }), s.gruppi.map(g => id === 'soggetti' ? riquadroSoggetto(g) : h('fieldset', { class: g.evid ? 'evid' : g.su && 'su-' + g.su },
+    g.titolo && h('legend', null, g.titolo), g.su ? SU[g.su]() : h('div', { class: g.righe ? 'righe' : 'griglia' }, g.campi.map(campo))))),
     h('div', { class: 'passi' }, vai('Indietro: ', -1) || h('a', { class: 'bott', href: aperta.d.conclusa ? '#archivio' : '#elenco' }, 'Torna alle pratiche'), vai('Avanti: ', 1) || h('a', { class: 'bott', href: aperta.d.conclusa ? '#archivio' : '#elenco' }, 'Torna alle pratiche')));
   suggerimento(); riassunto();
   if (id === 'impegni') impegniPratica();
