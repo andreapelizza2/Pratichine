@@ -9,15 +9,16 @@ async function prepara() {
     for (const b of new Uint8Array(await r.arrayBuffer())) s += String.fromCharCode(b);
     return btoa(s);
   };
-  return Promise.all([leggi('fonts/Barlow-Regular.ttf'), leggi('fonts/Barlow-SemiBold.ttf')]);
+  return Promise.all([import('./qrcode/qrcode.js'), leggi('fonts/Barlow-Regular.ttf'), leggi('fonts/Barlow-SemiBold.ttf')]);
 }
 
+// testa: 'Pratica n. …'. id e link: l'ID breve e l'indirizzo che riapre la pratica, senza altri dati.
 // parti: [{ titolo, gruppi: [{ titolo, righe: [[voce, valore]] }] }]. Restituisce i byte del file.
-export async function pdf({ titolo, sotto, stato, esito, tipo, firma, parti, data }) {
-  const [normale, forte] = await (pronto ??= prepara().catch(e => { pronto = null; throw e; }));
+export async function pdf({ testa, id, link, titolo, sotto, stato, esito, tipo, firma, parti, data }) {
+  const [{ default: qrcode }, normale, forte] = await (pronto ??= prepara().catch(e => { pronto = null; throw e; }));
   const doc = new self.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
   for (const [file, dati, stile] of [['n.ttf', normale, 'normal'], ['f.ttf', forte, 'bold']]) { doc.addFileToVFS(file, dati); doc.addFont(file, 'Barlow', stile); }
-  doc.setProperties({ title: titolo, creator: 'Pratichine' });
+  doc.setProperties({ title: testa });
   const SX = 16, DX = 194, FONDO = 280, META = 84;
   let y = 0;
   const carattere = (dim, stile = 'normal', colore = '#231716') => { doc.setFont('Barlow', stile).setFontSize(dim).setTextColor(colore); return dim * 0.45; };
@@ -27,16 +28,25 @@ export async function pdf({ titolo, sotto, stato, esito, tipo, firma, parti, dat
   };
 
   doc.setFillColor('#b8161c').rect(0, 0, 210, 14, 'F');
-  carattere(13, 'bold', '#ffffff'); doc.text('Pratichine', SX, 9.2);
+  carattere(13, 'bold', '#ffffff'); doc.text(doc.splitTextToSize(testa, 100)[0], SX, 9.2);
   carattere(10, 'normal', '#ffffff'); doc.text(tipo + ', prevenzione incendi', DX, 9.2, { align: 'right' });
+  const q = qrcode(0, 'M'), LATO = 28, QX = DX - LATO, QY = 19, STRETTO = QX - SX - 8;
+  q.addData(link); q.make();
+  const n = q.getModuleCount(), m = LATO / n;
+  doc.setFillColor('#000000');
+  // I quadretti vicini si disegnano insieme, così non restano righe bianche in mezzo.
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) { let k = c; while (k < n && q.isDark(r, k)) k++; doc.rect(QX + c * m, QY + r * m, (k - c) * m, m + 0.02, 'F'); c = k; }
+  doc.link(QX, QY, LATO, LATO, { url: link });
+  carattere(10, 'bold'); doc.text('ID ' + id, QX + LATO / 2, QY + LATO + 4.5, { align: 'center' });
   y = 21;
-  scrivi(titolo, SX, DX - SX, carattere(19, 'bold') * 0.95);
-  if (sotto) scrivi(sotto, SX, DX - SX, carattere(12));
+  scrivi(titolo, SX, STRETTO, carattere(19, 'bold') * 0.95);
+  if (sotto) scrivi(sotto, SX, STRETTO, carattere(12));
   y += 2;
   doc.setFillColor({ blu: '#1f5fbf', verde: '#1c7a3d', giallo: '#f2c200', rosso: '#c4161c' }[esito.colore]).roundedRect(SX, y, 52, 8, 1.5, 1.5, 'F');
   carattere(12, 'bold', esito.colore === 'giallo' ? '#231716' : '#ffffff'); doc.text(esito.nome, SX + 26, y + 5.5, { align: 'center' });
   y += 10;
-  if (stato) scrivi(stato, SX, DX - SX, carattere(11, 'normal', '#6a5553'));
+  if (stato) scrivi(stato, SX, STRETTO, carattere(11, 'normal', '#6a5553'));
+  y = Math.max(y, QY + LATO + 5);
 
   for (const p of parti) {
     y += 5; spazio(22);
@@ -77,7 +87,7 @@ export async function pdf({ titolo, sotto, stato, esito, tipo, firma, parti, dat
   const pagine = doc.getNumberOfPages();
   for (let i = 1; i <= pagine; i++) {
     doc.setPage(i); carattere(9, 'normal', '#6a5553');
-    doc.text(`Creato il ${data}`, SX, 289); doc.text(`Pagina ${i} di ${pagine}`, DX, 289, { align: 'right' });
+    doc.text(`ID ${id}, creato il ${data}`, SX, 289); doc.text(`Pagina ${i} di ${pagine}`, DX, 289, { align: 'right' });
   }
   return new Uint8Array(doc.output('arraybuffer'));
 }

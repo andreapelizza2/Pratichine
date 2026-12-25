@@ -105,3 +105,5 @@ La cartella `android/` contiene un'app che apre questo sito e mostra gli avvisi 
 Prova in locale: `python3 -m http.server` nella cartella, poi <http://localhost:8000>.
 
 I caratteri Barlow e Barlow Condensed sono distribuiti con licenza SIL Open Font (`fonts/LICENSE.txt`).
+
+Ogni pratica ha un ID breve, ricavato dal suo identificativo casuale (`codice` in `schema.js`), stampato nei PDF con un QR. Il QR contiene solo l'indirizzo del sito con `#p-ID`: la pratica si apre dopo l'accesso, e solo se è di quell'account. Con `NUOVO_INDIRIZZO` impostato, i vecchi QR portano al nuovo sito. Il QR si disegna con `qrcode/qrcode.js` (qrcode-generator, licenza MIT).

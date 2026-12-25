@@ -81,7 +81,7 @@ export const SEZIONI = [
     { campi: [{ k: 'd_note', l: 'Note alla documentazione tecnica', t: 'area', w: 4 }] },
     { titolo: 'Note rosse', su: 'rosse', campi: [{ k: 'rosse', l: 'Note rosse', t: 'note' }] } ] },
 
-  { id: 'impegni', passo: 1, titolo: 'Impegni', gruppi: [] }, // disegnata da app.js: gli impegni sono voci a parte
+  { id: 'impegni', passo: 1, titolo: 'Impegni', scheda: 'Programma sopralluogo', gruppi: [] }, // disegnata da app.js: gli impegni sono voci a parte
 
   { id: 'sopralluogo', passo: 2, titolo: 'Sopralluogo', gruppi: [
     { titolo: 'Note rosse da controllare sul posto', su: 'verifica', campi: [] },
@@ -301,6 +301,18 @@ export const QUALIFICHE = [
 // Contatti: ditte e persone fisiche della propria rubrica.
 export const DOCUMENTI_CONTATTO = ['Carta d’identità', 'Tessera di riconoscimento', 'Altro documento'];
 export const nomeContatto = d => d.genere === 'persona' ? [d.cognome, d.nome].filter(Boolean).join(' ') : d.nome || '';
+// ID breve della pratica, da leggere e da mettere nel QR: 8 caratteri senza I, L, O e U. Si ricava dall'identificativo casuale
+// della pratica, quindi ce l'hanno tutte, non cambia mai e non dice nulla sul contenuto.
+const SIMBOLI = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+export function codice(id) {
+  let n = /^[\da-f]{8}-[\da-f]{4}-4/i.test(id) ? BigInt('0x' + id.replace('-', '').slice(0, 10))
+    : BigInt.asUintN(40, [...id].reduce((s, c) => BigInt.asUintN(64, (s ^ BigInt(c.charCodeAt(0))) * 1099511628211n), 14695981039346656037n));
+  let t = '';
+  for (let i = 0; i < 8; i++) { t = SIMBOLI[Number(n % 32n)] + t; n /= 32n; }
+  return t.slice(0, 4) + '-' + t.slice(4);
+}
+// Quello che si scrive o si legge dal QR, senza trattino e con le lettere che si confondono messe a posto.
+export const codiceLetto = t => t.toUpperCase().replace(/[^\dA-Z]/g, '').replace(/[IL]/g, '1').replace(/O/g, '0');
 // L'indirizzo di un sito, solo http o https. Senza prefisso si usa https.
 export function sito(v) {
   try {
