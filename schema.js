@@ -34,7 +34,7 @@ export const SOGGETTI = [
 ];
 
 export const ESITI = ['Idoneo', 'Integrazioni', 'Non idoneo'];
-export const PASSI = ['Documenti', 'Visita', 'Integrazioni', 'Conclusione'];
+export const PASSI = ['Documenti', 'Visita', 'Conclusioni', 'Integrazioni', 'Revisione']; // gli ultimi due solo se la pratica va in revisione
 // Termine per le integrazioni e giorno dell'avviso, contati dalla richiesta. Per l'email vedi anche google/Codice.gs.
 export const LIMITE = 45, PREAVVISO = 40;
 // Giorni nel cestino prima della cancellazione definitiva, e quando il pallino diventa rosso.
@@ -48,9 +48,9 @@ export const SEZIONI = [
       tx('numero', 'Pratica di prevenzione n°'), tx('protocollo', 'N° protocollo'),
       { k: 'data', l: 'Del', t: 'date' } ] },
     { titolo: 'Indirizzo', campi: [
+      tx('coordinate', 'Coordinate', { w: 4, gps: true, ph: '44.12345, 12.12345' }),
       tx('comune', 'Comune', { w: 2, elenco: true, ph: 'Scrivi le prime lettere' }), tx('contrada', 'Contrada / frazione', { w: 2 }),
-      tx('via', 'Via / piazza', { w: 3 }), tx('civico', 'N°'),
-      tx('coordinate', 'Coordinate', { w: 4, gps: true, ph: '44.12345, 12.12345' }) ] } ] },
+      tx('via', 'Via / piazza', { w: 3 }), tx('civico', 'N°') ] } ] },
 
   { id: 'soggetti', passo: 1, titolo: 'Soggetti', gruppi: SOGGETTI.map(([p, titolo, per]) => ({ titolo, per, campi: [
     tx(p + '_cognome', 'Cognome'), tx(p + '_nome', 'Nome'),
@@ -156,21 +156,31 @@ export const SEZIONI = [
     { campi: [{ k: 'l_note', l: 'Note al sopralluogo', t: 'area', w: 4 }] },
     { titolo: 'Regola tecnica', su: 'regola', campi: [] } ] },
 
-  { id: 'esito', passo: 2, titolo: 'Esito visita', gruppi: [ { campi: [
+  { id: 'esito', passo: 3, titolo: 'Esito visita', gruppi: [ { campi: [
     { k: 'v_data', l: 'Data della visita', t: 'date', w: 2 },
-    { k: 'v_esito', l: 'Esito', t: 'uno', o: ESITI, w: 4 },
+    { k: 'v_esito', l: 'Esito', t: 'uno', o: ESITI, nomi: { Integrazioni: `In revisione, ${LIMITE} giorni con integrazioni` }, w: 4 },
     { k: 'v_commento', l: 'Commento (serve se non è idoneo)', t: 'area', w: 4 } ] } ] },
 
-  { id: 'integrazioni', passo: 3, titolo: 'Integrazioni', gruppi: [
+  // Si firma quando la visita chiede integrazioni. Non chiude la pratica: tiene una copia di quello che si è firmato.
+  { id: 'verbale', passo: 3, titolo: 'Verbale di revisione', gruppi: [
+    { su: 'verbale', campi: [
+      { k: 'r_note', l: 'Osservazioni', t: 'area', w: 4 }, { k: 'r_chieste', l: 'Integrazioni richieste', t: 'area' }, { k: 'r_dal', l: 'Chieste il', t: 'date' },
+      tx('r_nome', 'Nome e cognome'), tx('r_ruolo', 'Qualifica e Comando'), tx('r_mail', 'Mail istituzionale'), tx('r_luogo', 'Luogo'), tx('r_quando', 'Firmato il'),
+      { k: 'r_firma', l: 'Firma', t: 'firma' }, tx('r_inviato', 'Inviato a') ] } ] },
+
+  { id: 'integrazioni', passo: 4, titolo: 'Integrazioni', gruppi: [
     { titolo: 'Richiesta', campi: [
       { k: 'n_chieste', l: 'Cosa si chiede, una voce per riga', t: 'area', w: 4 },
       { k: 'n_dal', l: 'Chieste il', t: 'date', w: 2 }, { k: 'n_arrivate', l: 'Ricevute il', t: 'date', w: 2 } ] },
-    { su: 'scadenza', campi: [sn('n_tecnico', 'Avvisa anche il tecnico delegato')] },
-    { titolo: 'Valutazione', campi: [
-      { k: 'n_esito', l: 'Esito finale', t: 'uno', o: [ESITI[0], ESITI[2]], w: 4 },
-      { k: 'n_commento', l: 'Commento (serve se non è idoneo)', t: 'area', w: 4 } ] } ] },
+    { su: 'scadenza', campi: [sn('n_tecnico', 'Avvisa anche il tecnico delegato')] } ] },
 
-  { id: 'conclusione', passo: 4, titolo: 'Conclusione', gruppi: [
+  // `col` tiene il nome della colonna che c'è già nel foglio.
+  { id: 'revisione', passo: 5, titolo: 'Revisione', gruppi: [ { campi: [
+    { k: 'n_esito', l: 'Esito finale', col: 'Integrazioni - Valutazione - Esito finale', t: 'uno', o: [ESITI[0], ESITI[2]], w: 4 },
+    { k: 'n_commento', l: 'Commento (serve se non è idoneo)', col: 'Integrazioni - Valutazione - Commento (serve se non è idoneo)', t: 'area', w: 4 } ] } ] },
+
+  // Sta nel passo 3, oppure nel 5 se c'è la revisione: lo decide sezioniDi.
+  { id: 'conclusione', passo: 3, titolo: 'Conclusione', scheda: 'Firma e documento', gruppi: [
     { titolo: 'Firma', su: 'firma', campi: [
       tx('f_nome', 'Nome e cognome'), tx('f_ruolo', 'Qualifica e Comando'), tx('f_luogo', 'Luogo'), tx('f_quando', 'Firmato il'),
       { k: 'f_firma', l: 'Firma', t: 'firma' } ] } ] },
@@ -182,7 +192,9 @@ export const CAMPI = SEZIONI.flatMap(s => s.gruppi.flatMap(g => g.campi.map(c =>
 // Solo le parti che servono all'impianto della pratica. Senza indicazione è un deposito GPL.
 export const impiantoDi = d => d.impianto || GPL;
 const serve = d => x => (!x.per || x.per === impiantoDi(d)) && (!x.se || x.se(d));
-export const sezioniDi = d => SEZIONI.filter(serve(d)).map(s => ({ ...s, gruppi: s.gruppi.filter(serve(d))
+// Integrazioni e revisione ci sono solo se la visita le chiede, o se sono già state registrate.
+export const inRevisione = d => d.v_esito === 'Integrazioni' || !!(d.n_dal || d.n_arrivate || d.n_esito);
+export const sezioniDi = d => SEZIONI.filter(serve(d)).filter(s => (s.passo < 4 && (s.id !== 'verbale' || d.v_esito === 'Integrazioni' || d.r_firma)) || (s.passo > 3 && inRevisione(d))).map(s => ({ ...s, passo: s.id === 'conclusione' && inRevisione(d) ? 5 : s.passo, gruppi: s.gruppi.filter(serve(d))
   .map(g => ({ ...g, campi: g.campi.filter(serve(d)) })).filter(g => g.su || g.campi.length) }));
 const DOCUMENTI = CAMPI.filter(c => c.doc);
 export const documentiDi = d => DOCUMENTI.filter(serve(d));
@@ -216,6 +228,7 @@ export function testo(c, v) {
   if (c.t === 'piu') return v.join(', ');
   if (c.t === 'note') return v.map(n => `${n.t}: ${esitoNota(n)}`).join('\n');
   if (c.t === 'firma') return 'Presente';
+  if (c.nomi?.[v]) return c.nomi[v];
   if (c.t === 'date') return v.split('-').reverse().join('/');
   return v;
 }
@@ -237,7 +250,7 @@ export function piuGiorni(data, n) {
 export const scadenza = d => d.n_dal && !d.conclusa && semaforo(d).nome === 'Integrazioni'
   ? { limite: piuGiorni(d.n_dal, LIMITE), avviso: piuGiorni(d.n_dal, PREAVVISO) } : null;
 
-export const intestazione = c => [c.sez, c.gruppo, c.eti || c.l].filter(Boolean).join(' - ');
+export const intestazione = c => c.col || [c.sez, c.gruppo, c.eti || c.l].filter(Boolean).join(' - ');
 
 // Cosa va chiesto al tecnico: documenti segnati "No" e collaudo decennale senza riscontro.
 export function richieste(d, anno = new Date().getFullYear()) {
@@ -285,11 +298,35 @@ export const QUALIFICHE = [
   ['Volontari', ['Vigile del fuoco volontario', 'Capo squadra volontario', 'Capo reparto volontario', 'Funzionario tecnico antincendi volontario']],
   ['Qualifiche precedenti', ['Operatore', 'Operatore esperto', 'Assistente', 'Capo reparto', 'Ispettore antincendi esperto', 'Ispettore antincendi coordinatore', 'Vice direttore']],
 ];
+// Contatti: ditte e persone fisiche della propria rubrica.
+export const DOCUMENTI_CONTATTO = ['Carta d’identità', 'Tessera di riconoscimento', 'Altro documento'];
+export const nomeContatto = d => d.genere === 'persona' ? [d.cognome, d.nome].filter(Boolean).join(' ') : d.nome || '';
+// L'indirizzo di un sito, solo http o https. Senza prefisso si usa https.
+export function sito(v) {
+  try {
+    const u = new URL(/^https?:\/\//i.test(v) ? v : 'https://' + v);
+    return /^https?:$/.test(u.protocol) && /\.[a-z]{2,}$/i.test(u.hostname) && !u.username ? u.href.slice(0, 300) : '';
+  } catch { return ''; }
+}
+export function pulisciContatto(d) {
+  const t = (k, n = 200) => typeof d?.[k] === 'string' ? d[k].slice(0, n) : '', persona = d?.genere === 'persona', out = { genere: persona ? 'persona' : 'ditta' };
+  for (const k of persona ? ['cognome', 'nome', 'ruolo'] : ['nome', 'referente']) out[k] = t(k);
+  if (!persona && /^\d{11}$/.test(d?.piva)) out.piva = d.piva;
+  for (const k of ['tel', 'indirizzo']) out[k] = t(k);
+  for (const k of ['mail', 'pec']) if (EMAIL.test(t(k))) out[k] = t(k);
+  out.web = d?.web ? sito(t('web', 300)) : '';
+  out.note = t('note', 2000);
+  out.allegati = (Array.isArray(d?.allegati) ? d.allegati : []).filter(a => /^[\w-]{8,64}$/.test(a?.id)).slice(0, 6)
+    .map(a => ({ id: a.id, tipo: DOCUMENTI_CONTATTO.includes(a.tipo) ? a.tipo : DOCUMENTI_CONTATTO[2], mime: a.mime === 'application/pdf' ? a.mime : 'image/jpeg', byte: Number(a.byte) || 0, nome: typeof a.nome === 'string' ? a.nome.slice(0, 100) : '' }));
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v.length));
+}
 export const TURNI = ['A', 'B', 'C', 'D', 'G'];
+export const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 export const pulisciProfilo = d => {
   const turno = TURNI.includes(d?.turno) ? d.turno : '';
   const sede = typeof d?.sede === 'string' ? d.sede.slice(0, 100) : '', punto = /^-?\d{1,2}\.\d+, -?\d{1,3}\.\d+$/.test(d?.sede_punto) ? d.sede_punto : '';
-  return { sede, sede_punto: punto, turno, salto: turno && turno !== 'G' && /^[1-8]$/.test(d?.salto) ? d.salto : '',
+  const t = v => typeof v === 'string' ? v.slice(0, 60) : '';
+  return { cognome: t(d?.cognome), nome: t(d?.nome), mail: EMAIL.test(d?.mail) ? d.mail.slice(0, 120) : '', sede, sede_punto: punto, turno, salto: turno && turno !== 'G' && /^[1-8]$/.test(d?.salto) ? d.salto : '',
     comando: COMANDI.includes(d?.comando) ? d.comando : '', qualifica: QUALIFICHE.some(([, q]) => q.includes(d?.qualifica)) ? d.qualifica : '' };
 };
 export function avviso(m) {

@@ -13,7 +13,7 @@ async function prepara() {
 }
 
 // parti: [{ titolo, gruppi: [{ titolo, righe: [[voce, valore]] }] }]. Restituisce i byte del file.
-export async function pdf({ titolo, sotto, stato, esito, finale, firma, parti, data }) {
+export async function pdf({ titolo, sotto, stato, esito, tipo, firma, parti, data }) {
   const [normale, forte] = await (pronto ??= prepara().catch(e => { pronto = null; throw e; }));
   const doc = new self.jspdf.jsPDF({ unit: 'mm', format: 'a4', compress: true });
   for (const [file, dati, stile] of [['n.ttf', normale, 'normal'], ['f.ttf', forte, 'bold']]) { doc.addFileToVFS(file, dati); doc.addFont(file, 'Barlow', stile); }
@@ -28,7 +28,7 @@ export async function pdf({ titolo, sotto, stato, esito, finale, firma, parti, d
 
   doc.setFillColor('#b8161c').rect(0, 0, 210, 14, 'F');
   carattere(13, 'bold', '#ffffff'); doc.text('Pratichine', SX, 9.2);
-  carattere(10, 'normal', '#ffffff'); doc.text(finale ? 'Documento conclusivo, prevenzione incendi' : 'Riepilogo provvisorio, prevenzione incendi', DX, 9.2, { align: 'right' });
+  carattere(10, 'normal', '#ffffff'); doc.text(tipo + ', prevenzione incendi', DX, 9.2, { align: 'right' });
   y = 21;
   scrivi(titolo, SX, DX - SX, carattere(19, 'bold') * 0.95);
   if (sotto) scrivi(sotto, SX, DX - SX, carattere(12));

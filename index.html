@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#b8161c">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https://accounts.google.com/gsi/ https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://script.google.com https://script.googleusercontent.com https://router.project-osrm.org; frame-src https://accounts.google.com/gsi/; style-src 'self' https://accounts.google.com/gsi/style; img-src 'self' data: https://tile.openstreetmap.org https://server.arcgisonline.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https://accounts.google.com/gsi/ https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://script.google.com https://script.googleusercontent.com https://router.project-osrm.org https://nominatim.openstreetmap.org; frame-src https://accounts.google.com/gsi/; style-src 'self' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https://tile.openstreetmap.org https://server.arcgisonline.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <script src="tema.js"></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
@@ -17,7 +17,7 @@
 <body>
 <header id="testata">
   <a href="#elenco" class="marchio"><img src="icons/logo.svg" alt="" width="40" height="40"><span>Pratichine<small>Prevenzione Incendi</small></span></a>
-  <nav><a href="#elenco" id="vai-pratiche">Pratiche</a><a href="#itinerario">Itinerario</a><a href="#calendario" id="vai-area">Area personale</a><a href="#accesso" id="vai-accesso" hidden>Accedi</a></nav>
+  <nav><a href="#elenco" id="vai-pratiche">Pratiche</a><a href="#itinerario">Itinerario</a><a href="#contatti">Contatti</a><a href="#calendario" id="vai-area">Area personale</a><a href="#accesso" id="vai-accesso" hidden>Accedi</a></nav>
 </header>
 <main id="vista" tabindex="-1"></main>
 <div id="avviso" role="status"></div>

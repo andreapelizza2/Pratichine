@@ -1,5 +1,5 @@
 // Pratiche salvate sul dispositivo (IndexedDB), separate per account.
-import { pulisci, pulisciImpegno, pulisciProfilo } from './schema.js';
+import { pulisci, pulisciImpegno, pulisciProfilo, pulisciContatto } from './schema.js';
 
 export const OSPITE = 'ospite';
 let db = null, conto = OSPITE;
@@ -43,12 +43,18 @@ export async function scrivi(p) {
   cambio();
   if (db) await tx('readwrite', s => s.put({ ...p, conto }));
 }
+// Le modifiche non ancora inviate restano sul dispositivo per il prossimo accesso.
+export async function mettiDaParte() {
+  for (const p of daSincronizzare()) if (db) await tx('readwrite', s => s.put({ ...p, sinc: 0, conto: OSPITE }));
+}
 export async function svuota(c) {
   if (c === conto) { pratiche.clear(); cambio(); }
   if (db) await tx('readwrite', s => s.delete(intervallo(c)));
 }
 
 export const nuovoImpegno = d => ({ ...nuova(), tipo: 'impegno', d: pulisciImpegno(d) });
+export const nuovoContatto = d => ({ ...nuova(), tipo: 'contatto', d: pulisciContatto(d) });
+export const contatti = () => [...pratiche.values()].filter(p => !p.eliminata && p.tipo === 'contatto');
 // Turno e salto della persona: una sola voce per account, con lo stesso id su ogni dispositivo.
 const PROFILO = 'profilo-personale';
 export const profilo = () => pulisciProfilo(pratiche.get(PROFILO)?.d);
@@ -65,7 +71,7 @@ export const daSincronizzare = () => [...pratiche.values()].filter(p => p.agg !=
 export const pulita = ({ sinc, ...p }) => p;
 export const esporta = () => ({ formato: 'pratichine', versione: 1, pratiche: [...pratiche.values()].map(pulita) });
 
-const PULIZIA = { __proto__: null, impegno: pulisciImpegno, profilo: pulisciProfilo };
+const PULIZIA = { __proto__: null, impegno: pulisciImpegno, profilo: pulisciProfilo, contatto: pulisciContatto };
 export function valida(j) {
   if (j?.formato !== 'pratichine' || !Array.isArray(j.pratiche)) throw new Error('Il file non è un archivio di Pratichine.');
   return j.pratiche.filter(p => p && /^[\w-]{8,64}$/.test(p.id) && Number.isFinite(p.agg)).map(p => ({

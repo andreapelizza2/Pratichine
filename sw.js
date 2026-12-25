@@ -1,6 +1,6 @@
 // Rete prima, copia locale se manca la connessione. Non tocca mai le richieste a Google.
-const CACHE = 'pratichine-22';
-const FILES = ['./', 'style.css', 'tema.js', 'config.js', 'schema.js', 'store.js', 'ponte.js', 'foglio.js', 'accesso.js', 'blocco.js', 'turni.js', 'comuni.js', 'sedi.js', 'mappa.js', 'giro.js', 'regola.js', 'riepilogo.js', 'jspdf/jspdf.umd.min.js', 'leaflet/leaflet.js', 'leaflet/leaflet.css', 'app.js', 'manifest.webmanifest',
+const CACHE = 'pratichine-25';
+const FILES = ['./', 'style.css', 'tema.js', 'config.js', 'schema.js', 'store.js', 'ponte.js', 'foglio.js', 'accesso.js', 'blocco.js', 'turni.js', 'comuni.js', 'sedi.js', 'mappa.js', 'giro.js', 'indirizzo.js', 'contatti.js', 'regola.js', 'riepilogo.js', 'jspdf/jspdf.umd.min.js', 'leaflet/leaflet.js', 'leaflet/leaflet.css', 'app.js', 'manifest.webmanifest',
   'icons/logo.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/Barlow-Regular.ttf', 'fonts/Barlow-SemiBold.ttf', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-500-normal.woff2',
   'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2'];
