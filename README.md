@@ -26,7 +26,7 @@ Si fa una volta sola, con l'account Google che gestirà il sito e il foglio.
 
 **3. Sito**
 
-Scrivi `apiKey` e indirizzo `/exec` in [`config.js`](config.js). Per il pulsante Google, nell'[ID client](https://console.cloud.google.com/auth/clients) deve esserci l'origine `https://pratiche-vvf.github.io`.
+Scrivi `apiKey` e indirizzo `/exec` in [`config.js`](config.js). Per il pulsante Google, nell'[ID client](https://console.cloud.google.com/auth/clients) deve esserci l'origine `https://praticaprincevvf.github.io`.
 
 Se in futuro cambia `Codice.gs`, incolla la versione nuova e poi **Gestisci deployment > Modifica > Nuova versione**: così l'indirizzo resta lo stesso.
 
