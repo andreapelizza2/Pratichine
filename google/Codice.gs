@@ -124,6 +124,7 @@ function gestisci_(c) {
   if (c.allegato) return allegato_(c.allegato, email);
   if (c.colleghi) return colleghi_(c.colleghi, email);
   if (c.piva) return impresa_(String(c.piva));
+  if (c.sito) return sito_(c.sito);
 
   const arrivo = Array.isArray(c.pratiche) ? c.pratiche : [];
   if (arrivo.length > 50) throw new Error('Troppe pratiche in un solo invio.');
@@ -141,8 +142,9 @@ function gestisci_(c) {
     const ultimo = Math.max(...schede.map(f => f.ultimo)), ora = Math.max(Date.now(), ultimo + 1);
     const accettate = [], daMandare = new Set();
     const quote = condivise_();
-    arrivo.filter(p => p.altrui).forEach(p => scriviDitta_(schede[3], p, email, mio, ora, accettate));
+    arrivo.filter(p => p.altrui).forEach(p => eliminaDitta_(schede[3], p, email, mio, ora, accettate));
     arrivo.filter(p => p.condivisa && !p.altrui).forEach(p => scriviCollega_(schede[0], quote, p, email, ora, accettate));
+    arrivo.filter(p => !p.altrui).forEach(p => fissaComune_(schede[3], p));
     arrivo.filter(p => !p.condivisa && !p.altrui).forEach(p => scrivi_(schede[TIPI.indexOf(p.tipo) + 1], p, email, ora, accettate, daMandare));
     // Con un contatto se ne vanno anche i suoi documenti.
     arrivo.filter(p => p.tipo === 'contatto' && p.eliminata && !p.altrui && accettate.indexOf(p.id) >= 0).forEach(p => togliAllegati_(email, r => r.contatto === p.id));
@@ -269,39 +271,53 @@ function nomi_() {
 }
 
 /**
- * Le ditte sono di tutti gli utenti abilitati: ognuno riceve anche quelle inserite dagli altri, senza note né documenti.
- * Le modifica e le elimina solo chi le ha inserite, oppure il proprietario. Le persone fisiche restano di chi le ha scritte.
+ * Le ditte sono di tutti gli utenti abilitati, ma solo con i dati comuni, quelli con cui sono state inserite: ragione sociale,
+ * partita IVA, sede legale e sito trovato. Quello che una persona aggiunge o corregge resta suo, come le sedi locali, i referenti,
+ * le note e i documenti. Le elimina solo chi le ha inserite, oppure il proprietario.
  */
-const PRIVATE_DITTA = ['note', 'allegati'], COLONNE_PRIVATE_DITTA = ['Note', 'Documenti'];
+const COMUNI_DITTA = ['nome', 'piva', 'indirizzo', 'web'];
+// `d.comune` sono i dati comuni. Le ditte inserite prima che ci fosse hanno quelli scritti allora, senza recapiti né sito.
+function comune_(d) {
+  if (!d || d.genere !== 'ditta' || d.correzione || (d.ufficiale && !d.comune)) return null; // persona, copia personale o sede locale
+  const da = d.comune || { nome: d.nome, piva: d.piva, indirizzo: d.indirizzo }, c = {};
+  COMUNI_DITTA.forEach(k => { if (typeof da[k] === 'string' && da[k]) c[k] = da[k].slice(0, 300); });
+  return c.nome ? c : null;
+}
+// Modificare la propria ditta non cambia i dati comuni. Si può solo aggiungere la partita IVA, se mancava.
+function fissaComune_(f, p) {
+  if (p.tipo !== 'contatto' || p.eliminata || !p.d) return;
+  const i = f.righe.get(p.id), prima = i === undefined ? null : JSON.parse(f.tab[i][f.col('Dati')]), c = prima && !prima.eliminata ? comune_(prima.d) : null;
+  if (c) p.d.comune = c.piva || !p.d.piva ? c : Object.assign({}, c, { piva: p.d.piva });
+}
 function ditte_(f, email, mio) {
-  const uscita = new Map(), di = [];
+  const uscita = new Map(), di = [], mie = new Set();
+  f.righe.forEach(i => {
+    const p = JSON.parse(f.tab[i][f.col('Dati')]), c = p.eliminata ? null : comune_(p.d);
+    if (c && c.piva) mie.add(c.piva);
+  });
   f.tab.forEach((r, i) => {
     const id = String(r[f.col('ID')]), account = String(r[f.col('Account')]).toLowerCase();
     if (!i || !id || account === email || r[f.col('Eliminata')] || f.righe.has(id) || uscita.has(id)) return;
-    const p = JSON.parse(r[f.col('Dati')]);
-    if (p.eliminata || !p.d || p.d.genere !== 'ditta') return;
-    const d = Object.assign({}, p.d);
-    PRIVATE_DITTA.forEach(k => delete d[k]);
+    const p = JSON.parse(r[f.col('Dati')]), c = p.eliminata ? null : comune_(p.d);
+    // Una partita IVA compare una volta sola, a meno che questa persona non abbia già una copia sua.
+    if (!c || (c.piva && mie.has(c.piva) && !f.righe.has('corr-' + id))) return;
+    if (c.piva) mie.add(c.piva);
     di.push([id, account]);
-    uscita.set(id, { id, tipo: 'contatto', creata: p.creata, agg: p.agg, d, puo: mio });
+    uscita.set(id, { id, tipo: 'contatto', creata: p.creata, agg: p.agg, d: Object.assign({ genere: 'ditta' }, c), puo: mio });
   });
   const nomi = di.length ? nomi_() : {};
   di.forEach(([id, account]) => { uscita.get(id).altrui = nomi[account] || 'un altro utente'; });
   return [...uscita.values()];
 }
-// Il proprietario corregge o elimina una ditta inserita da un altro. Note e documenti di chi l'ha inserita non si toccano.
-function scriviDitta_(f, p, email, mio, ora, accettate) {
-  if (!mio) return;
+// Il proprietario può eliminare una ditta inserita da un altro.
+function eliminaDitta_(f, p, email, mio, ora, accettate) {
+  if (!mio || !p.eliminata) return;
   const i = f.tab.findIndex((r, n) => n > 0 && String(r[f.col('ID')]) === p.id && String(r[f.col('Account')]).toLowerCase() !== email);
   if (i < 0) return;
   const q = JSON.parse(f.tab[i][f.col('Dati')]), account = String(f.tab[i][f.col('Account')]).toLowerCase();
-  if (q.eliminata || q.d.genere !== 'ditta' || q.agg > p.agg) return;
-  if (q.agg < p.agg) {
-    const d = Object.assign({}, p.d, { genere: 'ditta' });
-    PRIVATE_DITTA.forEach(k => { if (q.d[k] === undefined) delete d[k]; else d[k] = q.d[k]; });
-    riscrivi_(f, i, { id: q.id, tipo: 'contatto', creata: q.creata, agg: p.agg, eliminata: p.eliminata, d, mostra: p.mostra }, account, ora, t => COLONNE_PRIVATE_DITTA.indexOf(t) < 0);
-    if (p.eliminata) togliAllegati_(account, r => r.contatto === p.id);
-  }
+  if (q.eliminata || !comune_(q.d)) return;
+  riscrivi_(f, i, { id: q.id, tipo: 'contatto', creata: q.creata, agg: Math.max(p.agg, q.agg + 1), eliminata: true, d: {} }, account, ora, () => true);
+  togliAllegati_(account, r => r.contatto === p.id);
   accettate.push(p.id);
 }
 function colleghi_(c, email) {
@@ -488,6 +504,21 @@ function impresa_(piva) {
   const j = JSON.parse(r.getContentText()), pulito = t => t && t !== '---' ? String(t).trim().slice(0, 300) : '';
   if (j.isValid !== true && j.userError && j.userError !== 'INVALID') throw new Error('Il servizio europeo delle partite IVA è occupato. Riprova tra poco.');
   return { trovata: j.isValid === true, nome: pulito(j.name), indirizzo: pulito(j.address) };
+}
+
+/** Tra i siti proposti, il primo che riporta la partita IVA: in Italia le ditte devono scriverla sulla prima pagina. */
+function sito_(c) {
+  const piva = String(c.piva);
+  if (!/^\d{11}$/.test(piva) || !Array.isArray(c.siti)) throw new Error('Richiesta non valida.');
+  const cerca = new RegExp('(^|\\D)' + piva + '(\\D|$)');
+  const siti = c.siti.slice(0, 6).map(String).filter(x => /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/[\w.\/%-]*)?$/i.test(x) && x.length <= 100);
+  for (const x of siti) {
+    try {
+      const r = UrlFetchApp.fetch('https://' + x, { muteHttpExceptions: true });
+      if (r.getResponseCode() === 200 && cerca.test(r.getContentText().slice(0, 2e6))) return { trovato: x };
+    } catch (e) { /* sito che non esiste o non risponde */ }
+  }
+  return { trovato: '' };
 }
 
 // Con l'apostrofo il foglio tiene il valore come testo: niente formule, niente zeri persi.

@@ -1,4 +1,5 @@
-// Rubrica: le ditte sono comuni a tutti gli utenti, con sedi locali e referenti. Persone fisiche, note e documenti li vede solo chi li scrive.
+// Rubrica. Le ditte sono comuni a tutti gli utenti, con i dati minimi: modifiche, sedi locali, referenti, note e documenti li vede solo
+// chi li scrive, come le persone fisiche.
 import * as st from './store.js';
 import * as fg from './foglio.js';
 import { EMAIL, DOCUMENTI_CONTATTO, nomeContatto, sito } from './schema.js';
@@ -6,7 +7,7 @@ import { EMAIL, DOCUMENTI_CONTATTO, nomeContatto, sito } from './schema.js';
 const norm = s => (s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 const perNome = (a, b) => nomeDi(a).localeCompare(nomeDi(b), 'it');
 // Una sede locale porta il nome della ditta ufficiale, anche se poi cambia. Se la ditta non c'è più resta quello salvato.
-const ufficialeDi = c => { const u = c.d.ufficiale && st.pratiche.get(c.d.ufficiale); return u && !u.eliminata && u.d.genere === 'ditta' ? u : null; };
+const ufficialeDi = c => { const u = c.d.ufficiale && st.contatto(c.d.ufficiale); return u?.d.genere === 'ditta' ? u : null; };
 export const nomeDi = c => { const u = ufficialeDi(c); return nomeContatto(u ? { ...c.d, nome: u.d.nome } : c.d); };
 export const sediDi = id => st.contatti().filter(c => c.d.ufficiale === id).sort(perNome);
 const CAMPI = {
@@ -28,6 +29,18 @@ export function cerca(q, genere) {
     .filter(c => { const t = norm([nomeDi(c), c.d.piva, c.d.ruolo, ...(c.d.referenti || []).flatMap(r => [r.nome, r.tel, r.mail]), c.d.tel, c.d.mail, c.d.pec, c.d.web, c.d.indirizzo, c.d.note].join(' ')); return parole.every(p => t.includes(p)); }).sort(perNome);
 }
 export const trovato = nome => st.contatti().find(c => norm(nomeDi(c)) === norm(nome));
+
+// I dati che di una ditta vedono tutti, oppure null se è solo di chi l'ha scritta.
+const MINIMI = ['nome', 'piva', 'indirizzo'];
+function comune(c) {
+  const p = st.pratiche.get(c.id);
+  if (!p || p.d.genere !== 'ditta' || p.d.correzione) return null;
+  if (p.altrui) return p.d;
+  return p.d.comune || (p.d.ufficiale ? null : Object.fromEntries(MINIMI.filter(k => p.d[k]).map(k => [k, p.d[k]])));
+}
+const PROPRI = ['nome', 'sede', 'piva', 'ufficiale', 'referenti', 'tel', 'indirizzo', 'mail', 'pec', 'web'];
+const diversa = (d, base) => PROPRI.some(k => JSON.stringify(d[k] || '') !== JSON.stringify(base[k] || ''));
+export const modificata = c => { const b = comune(c); return !!b && diversa(c.d, b); };
 
 /* ---------- documenti ---------- */
 const MASSIMO = 1.5e6;
@@ -67,14 +80,58 @@ async function apri(id) {
   return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: t.subarray(0, 12) }, k, t.subarray(12)));
 }
 
+const spazi = p => p.replace(/^\s*IT/i, '').replace(/[\s.]/g, '');
+// Una ditta nuova si aggiunge solo dalla partita IVA, che è unica: se c'è già si apre quella.
+function nuovaDitta(s, iniziale, poi) {
+  const { h, bott, avviso, dialogo: dlg, aggiorna } = s, { cerca: q = '', ...altro } = iniziale;
+  const piva = h('input', { id: 'k-nuova-piva', inputmode: 'numeric', maxlength: 20, autocomplete: 'off', value: pivaValida(spazi(q)) ? spazi(q) : '' });
+  const esito = h('div', { class: 'esiti', role: 'status' }), vai = h('button', { type: 'submit', class: 'primo' }, 'Cerca');
+  const aMano = p => modifica(s, null, { ...altro, piva: p }, poi);
+  const presente = p => st.contatti().find(c => c.d.genere === 'ditta' && !c.d.ufficiale && (c.d.piva === p || comune(c)?.piva === p));
+  const apri = c => { modifica(s, c, null, poi); avviso('Questa ditta è già in rubrica.'); };
+  dlg.onclose = null;
+  dlg.replaceChildren(h('form', { novalidate: true, onsubmit: async e => {
+    e.preventDefault();
+    const p = spazi(piva.value);
+    if (!pivaValida(p)) { esito.replaceChildren(h('p', { class: 'manca' }, 'Scrivi una partita IVA corretta, di 11 cifre.')); return piva.focus(); }
+    if (presente(p)) return apri(presente(p));
+    vai.disabled = true; esito.replaceChildren('Cerco la ditta…');
+    const qui = () => dlg.open && esito.isConnected;
+    try {
+      if (!fg.collegato()) throw new Error('Per cercare la ditta serve l’accesso con il tuo account.');
+      await aggiorna(); // un altro utente potrebbe averla appena inserita
+      if (!qui()) return;
+      if (presente(p)) return apri(presente(p));
+      const { daPiva, cercaSito } = await import('./ditte.js'), r = await daPiva(p);
+      if (!qui()) return;
+      if (!r) throw new Error('Questa partita IVA non risulta negli archivi. Alcune ditte attive non sono iscritte: controlla il numero, poi scrivi i dati a mano.');
+      if (!r.nome) throw new Error('La partita IVA è attiva, ma gli archivi non danno il nome.');
+      esito.replaceChildren(`Trovata: ${r.nome}. Cerco il sito…`);
+      const w = await cercaSito({ piva: p, ...r }).catch(() => null);
+      if (!qui()) return;
+      const base = { nome: r.nome, piva: p, indirizzo: r.indirizzo };
+      modifica(s, null, { ...altro, ...base, web: w?.web || '', comune: { ...base, ...(w?.sicuro ? { web: w.web } : {}) } }, poi,
+        `Dati presi da: ${r.fonte}. ` + (!w ? 'Il sito web non è stato trovato.' : w.sicuro ? 'Il sito trovato riporta questa partita IVA.' : 'Il sito è solo una proposta: controlla che sia il suo.'));
+    } catch (x) {
+      if (qui()) esito.replaceChildren(h('p', { class: 'manca' }, x.message), bott('Scrivi i dati a mano', () => aMano(p)));
+    }
+    vai.disabled = false;
+  } }, h('h2', null, 'Nuova ditta'), h('div', { class: 'campo' }, h('label', { for: 'k-nuova-piva' }, 'Partita IVA'), piva), esito,
+    h('p', { class: 'muto' }, 'Non la conosci? ', h('a', { href: 'https://www.google.com/search?q=' + encodeURIComponent((q || 'ditta') + ' partita IVA'), target: '_blank', rel: 'noopener noreferrer' }, 'Cercala su Google'), ' o sul ',
+      h('a', { href: 'https://www.registroimprese.it/', target: '_blank', rel: 'noopener noreferrer' }, 'Registro Imprese'), '.'),
+    h('div', { class: 'azioni' }, vai, bott('Annulla', () => dlg.close()))));
+  if (!dlg.open) dlg.showModal();
+  piva.focus();
+}
+
 // `s` porta gli strumenti di app.js. `poi` riceve il contatto salvato.
-export function modifica(s, contatto, iniziale, poi) {
+export function modifica(s, contatto, iniziale, poi, nota) {
+  if (!contatto && iniziale.genere === 'ditta' && !iniziale.piva && !iniziale.ufficiale) return nuovaDitta(s, iniziale, poi);
   const { h, bott, avviso, chiedi, dialogo: dlg, cambiato, scarica } = s;
   let c = contatto || st.nuovoContatto({ genere: 'ditta', ...iniziale }), esiste = !!contatto;
-  // Una ditta inserita da un altro: il proprietario la corregge, gli altri la leggono e possono aggiungere una sede locale.
-  const altrui = !!c.altrui, leggere = altrui && !c.puo;
+  const altrui = !!c.altrui, mia = () => altrui ? st.idCopia(c.id) : c.id; // dove si scrive
   const ditta = c.d.genere === 'ditta', $ = id => document.getElementById(id);
-  const riapri = () => modifica(s, st.pratiche.get(c.id), null, poi);
+  const riapri = () => modifica(s, st.contatto(c.id), null, poi);
   const errore = h('p', { class: 'manca', role: 'alert' });
   const casella = ([k, l, { w, ...a }]) => h('div', { class: 'campo w' + w }, h('label', { for: 'k-' + k }, l), h('input', { id: 'k-' + k, value: c.d[k] || '', autocomplete: 'off', maxlength: 200, ...a }));
   const campi = [...CAMPI[c.d.genere], ...RECAPITI];
@@ -92,12 +149,6 @@ export function modifica(s, contatto, iniziale, poi) {
       v.referenti = [...document.querySelectorAll('.referente')].map(r => Object.fromEntries([...r.querySelectorAll('input')].map(i => [i.dataset.r, i.value.trim()]))).filter(r => Object.values(r).some(Boolean));
       if (v.referenti.some(r => !r.nome)) { errore.textContent = 'Scrivi il nome del referente.'; return null; }
       if (v.referenti.some(r => r.mail && !EMAIL.test(r.mail))) { errore.textContent = 'La mail di un referente non è valida.'; return null; }
-      // La stessa ditta non si inserisce due volte, anche se l'ha scritta un altro.
-      const gia = !esiste && !v.ufficiale && v.piva && st.contatti().find(x => x.d.genere === 'ditta' && !x.d.ufficiale && x.d.piva === v.piva);
-      if (gia) {
-        errore.replaceChildren(`${nomeDi(gia)} è già in rubrica con questa partita IVA. `, h('span', { class: 'azioni' }, bott('Apri quella', () => modifica(s, gia, null, poi)), bott('Aggiungi una sede locale', () => modifica(s, null, { ufficiale: gia.id }, poi))));
-        return null;
-      }
     }
     errore.textContent = '';
     return v;
@@ -105,52 +156,54 @@ export function modifica(s, contatto, iniziale, poi) {
   const registra = async (altro = {}) => {
     const v = leggi();
     if (!v) return false;
-    const ora = st.pratiche.get(c.id) || c;
-    c = { ...ora, d: st.nuovoContatto({ ...ora.d, ...v, ...altro }).d };
-    await st.scrivi(st.tocca(c)); esiste = true;
+    const base = comune(c), ora = st.contatto(c.id) || c, d = st.nuovoContatto({ ...ora.d, ...v, ...altro }).d;
+    if (!altrui) {
+      // Modificare la propria ditta non cambia i dati comuni. Si può solo aggiungere la partita IVA, se mancava.
+      const { copia, ...p } = ora;
+      if (ditta && !d.correzione) d.comune = base ? { ...base, ...(!base.piva && d.piva ? { piva: d.piva } : {}) } : d.comune || (d.ufficiale ? undefined : Object.fromEntries(MINIMI.filter(k => d[k]).map(k => [k, d[k]])));
+      if (!d.comune) delete d.comune;
+      await st.scrivi(st.tocca({ ...p, d }));
+    } else {
+      const gia = st.pratiche.get(mia());
+      if (diversa(d, base) || d.note || d.allegati) await st.scrivi(st.tocca({ ...(gia || { ...st.nuova(), id: mia(), tipo: 'contatto' }), eliminata: undefined, d: { ...d, correzione: c.id } }));
+      else if (gia && !gia.eliminata) await st.scrivi(st.tocca({ ...gia, eliminata: true, d: {} }));
+    }
+    esiste = true; c = st.contatto(c.id);
     cambiato();
     return true;
   };
-  // Scelta un'altra ditta, i dati messi da una ricerca precedente non devono restare mescolati ai nuovi.
-  let messi = {};
-  const metti = r => {
-    for (const [k, v] of Object.entries(messi)) if ($('k-' + k).value === v && !$('k-' + k).disabled) $('k-' + k).value = '';
-    messi = Object.fromEntries(Object.entries(r).filter(([k, v]) => v && $('k-' + k) && !$('k-' + k).disabled));
-    for (const [k, v] of Object.entries(messi)) $('k-' + k).value = v;
+  const ripristina = async () => {
+    const base = comune(c);
+    if (await chiedi('Ripristinare i dati comuni?', `Di ${nomeDi(c)} tornano i dati che vedono tutti. Le tue modifiche si cancellano, con recapiti e referenti che hai aggiunto. Note, documenti e sedi locali restano.`, [['Ripristina', 'si', 'primo']])) {
+      const { note, allegati } = c.d, d = { ...st.nuovoContatto({ ...base, genere: 'ditta', note, allegati }).d, ...(altrui ? { correzione: c.id } : { comune: base }) }, p = st.pratiche.get(mia());
+      await st.scrivi(st.tocca(altrui && !d.note && !d.allegati ? { ...p, eliminata: true, d: {} } : { ...p, d }));
+      cambiato(); avviso('Dati ripristinati.');
+    }
+    riapri();
   };
 
-  /* ricerca su internet, solo per le ditte */
-  const esiti = h('div', { class: 'esiti', role: 'status' });
-  const impegna = async (b, fn) => { b.disabled = true; esiti.replaceChildren('Cerco…'); try { await fn(); } catch (x) { esiti.replaceChildren(h('p', { class: 'manca' }, x.message)); } b.disabled = false; };
-  const fuori = (testo, url) => h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, testo);
-  const perNomeDitta = async (b, ovunque) => {
-    const q = $('k-nome').value.trim();
-    if (q.length < 3) { errore.textContent = 'Scrivi il nome della ditta, meglio se con il comune.'; return $('k-nome').focus(); }
-    errore.textContent = '';
-    await impegna(b, async () => {
-      const [{ cerca: trova, regioneDi }, { provinceDi }] = await Promise.all([import('./ditte.js'), import('./comuni.js')]);
-      const regione = ovunque ? '' : regioneDi(provinceDi(st.profilo().comando)[0]), { ditte, altre, mancano } = await trova(q, regione);
-      esiti.replaceChildren(h('p', null, ditte.length ? 'Scegli quella giusta, poi controlla i dati:' : `Nessuna ditta trovata con questo nome${regione ? ' nella tua regione' : ''}.`),
-        ditte.length > 0 && h('ul', { class: 'trovate' }, ditte.map(r => h('li', null, h('button', { type: 'button', onclick: () => { metti(r); esiti.replaceChildren('Dati inseriti: controllali prima di salvare.'); } },
-          h('b', null, r.nome), h('span', null, [r.indirizzo, r.tel, r.web, r.piva && 'P. IVA ' + r.piva].filter(Boolean).join(' · ')))))) || '',
-        altre > 0 && h('p', null, `Altre ${altre} non mostrate: aggiungi il comune al nome.`) || '',
-        mancano && h('p', null, 'Una delle fonti non ha risposto: l’elenco può essere incompleto.') || '',
-        regione && h('div', { class: 'azioni' }, bott('Cerca in tutta Italia', e => perNomeDitta(e.currentTarget, true))) || '',
-        h('p', null, 'Cerca anche su: ', fuori('PagineGialle', 'https://www.paginegialle.it/ricerca/' + encodeURIComponent(q)), ', ', fuori('Google', 'https://www.google.com/search?q=' + encodeURIComponent(q + ' partita IVA')), ', ',
-          fuori('Registro Imprese', 'https://www.registroimprese.it/'), ', ', fuori('INI-PEC', 'https://www.inipec.gov.it/'), ' (per la PEC).'),
-        h('p', { class: 'muto' }, 'Dati: ', fuori('Overture Maps', 'https://docs.overturemaps.org/attribution/'), ', ', fuori('GLEIF', 'https://www.gleif.org/'), ', ', fuori('© OpenStreetMap', 'https://www.openstreetmap.org/copyright')));
+  /* sito web e dati dalla partita IVA */
+  const esiti = h('div', { class: 'esiti', role: 'status' }, nota || '');
+  const impegna = async (b, fn) => { b.disabled = true; esiti.replaceChildren('Cerco…'); try { await fn(await import('./ditte.js')); } catch (x) { esiti.replaceChildren(h('p', { class: 'manca' }, x.message)); } b.disabled = false; };
+  const trovaSito = e => {
+    const v = k => $('k-' + k).value.trim();
+    if (!v('nome')) { errore.textContent = 'Scrivi la ragione sociale.'; return; }
+    impegna(e.currentTarget, async ({ cercaSito }) => {
+      const w = await cercaSito({ piva: spazi(v('piva')), nome: v('nome'), indirizzo: v('indirizzo') });
+      if (w) $('k-web').value = w.web;
+      esiti.replaceChildren(!w ? 'Sito non trovato. ' : w.sicuro ? 'Il sito trovato riporta questa partita IVA.' : 'Il sito è solo una proposta: controlla che sia il suo. ',
+        !w?.sicuro && h('a', { href: 'https://www.google.com/search?q=' + encodeURIComponent([v('nome'), v('piva')].join(' ')), target: '_blank', rel: 'noopener noreferrer' }, 'Cerca su Google') || '');
     });
   };
   const perPiva = e => {
-    const p = $('k-piva').value.replace(/^\s*IT/i, '').replace(/\s/g, '');
+    const p = spazi($('k-piva').value);
     if (!pivaValida(p)) { errore.textContent = 'Scrivi una partita IVA corretta, di 11 cifre.'; return $('k-piva').focus(); }
     errore.textContent = '';
-    impegna(e.currentTarget, async () => {
-      const r = await fg.domanda({ piva: p });
-      if (r.trovata === undefined) throw new Error('La ricerca per partita IVA non è ancora attiva sul foglio Google.');
-      if (!r.trovata) throw new Error('Questa partita IVA non risulta attiva nell’archivio europeo VIES. Alcune ditte attive non sono iscritte: controlla e scrivi i dati a mano.');
-      metti({ piva: p, nome: r.nome, indirizzo: r.indirizzo.replace(/\s*\n\s*/g, ', ').replace(/\s+/g, ' ') });
-      esiti.replaceChildren(r.nome ? 'Dati presi dall’archivio europeo delle partite IVA (VIES): controllali prima di salvare.' : 'La partita IVA è attiva, ma l’archivio non dà il nome.');
+    impegna(e.currentTarget, async ({ daPiva }) => {
+      const r = await daPiva(p);
+      if (!r?.nome) throw new Error(r ? 'La partita IVA è attiva, ma gli archivi non danno il nome.' : 'Questa partita IVA non risulta negli archivi. Alcune ditte attive non sono iscritte.');
+      $('k-nome').value = r.nome; $('k-piva').value = p; if (r.indirizzo) $('k-indirizzo').value = r.indirizzo;
+      esiti.replaceChildren(`Dati presi da: ${r.fonte}. Controllali prima di salvare.`);
     });
   };
 
@@ -162,18 +215,20 @@ export function modifica(s, contatto, iniziale, poi) {
     const scelta = h('select', { id: 'k-ufficiale', onchange: () => collega() }, h('option', { value: '' }, 'No, è la ditta ufficiale'), altre.map(x => h('option', { value: x.id }, nomeDi(x))),
       c.d.ufficiale && !altre.some(x => x.id === c.d.ufficiale) && h('option', { value: c.d.ufficiale }, c.d.nome || 'Ditta non più in rubrica'));
     scelta.value = c.d.ufficiale || '';
+    // La partita IVA identifica la ditta comune: una volta messa non si cambia.
+    const bloccaPiva = !!(c.d.comune?.piva || comune(c)?.piva);
     // Nome e partita IVA di una sede locale sono quelli della ditta ufficiale.
     const collega = () => {
       const x = altre.find(y => y.id === scelta.value);
       nomeSede.hidden = !scelta.value;
-      for (const k of ['nome', 'piva']) { const e = $('k-' + k); if (x) e.value = x.d[k] || ''; e.disabled = leggere || !!scelta.value; }
+      for (const k of ['nome', 'piva']) { const e = $('k-' + k); if (x) e.value = x.d[k] || ''; e.disabled = !!scelta.value || (k === 'piva' && bloccaPiva); }
     };
-    return { collega, el: h('fieldset', { class: 'sedi' }, h('legend', null, 'Sede'),
-      !mie.length && h('div', { class: 'griglia' }, h('div', { class: 'campo w2' }, h('label', { for: 'k-ufficiale' }, 'È una sede locale di un’altra ditta?'), scelta), nomeSede),
+    return { collega, el: h('fieldset', { class: 'sedi' }, h('legend', null, 'Sedi locali'), h('p', { class: 'muto' }, 'Le sedi locali e i referenti che aggiungi li vedi solo tu.'),
+      (esiste || c.d.ufficiale) && !mie.length && h('div', { class: 'griglia' }, h('div', { class: 'campo w2' }, h('label', { for: 'k-ufficiale' }, 'È una sede locale di un’altra ditta?'), scelta), nomeSede),
       mie.length > 0 && h('ul', null, mie.map(x => h('li', null, h('span', null, h('b', null, x.d.sede || nomeDi(x)), h('span', { class: 'muto' }, [x.d.indirizzo, x.d.tel].filter(Boolean).join(' · '))),
-        h('span', { class: 'azioni' }, bott('Apri', async () => { if (leggere || await registra()) modifica(s, x, null, poi); }, 'sempre'), poi && bott('Usa', () => { dlg.close(); poi(x); }, 'sempre'))))),
-      u ? bott('Apri la ditta ufficiale', async () => { if (leggere || await registra()) modifica(s, u, null, poi); }, 'sempre')
-        : bott('Aggiungi una sede locale', async () => { if (leggere || await registra()) c.d.ufficiale ? avviso('Questa è già una sede locale.') : modifica(s, null, { ufficiale: c.id }, poi); }, 'sempre')) };
+        h('span', { class: 'azioni' }, bott('Apri', async () => { if (await registra()) modifica(s, x, null, poi); }), poi && bott('Usa', () => { dlg.close(); poi(x); }))))),
+      u ? bott('Apri la ditta ufficiale', async () => { if (await registra()) modifica(s, u, null, poi); })
+        : bott('Aggiungi una sede locale', async () => { if (await registra()) c.d.ufficiale ? avviso('Questa è già una sede locale.') : modifica(s, null, { genere: 'ditta', ufficiale: c.id }, poi); })) };
   };
   const referenti = () => {
     const riga = (r = {}) => {
@@ -182,8 +237,7 @@ export function modifica(s, contatto, iniziale, poi) {
       return e;
     };
     const box = h('div', null, (c.d.referenti || []).map(riga));
-    return h('fieldset', { class: 'referenti' }, h('legend', null, 'Referenti'), box, (!leggere || !c.d.referenti?.length) && (leggere ? h('p', { class: 'muto' }, 'Nessun referente indicato.')
-      : bott('+ Aggiungi referente', () => { if (box.children.length >= 12) return avviso('Al massimo 12 referenti.'); const r = riga(); box.append(r); r.querySelector('input').focus(); })));
+    return h('fieldset', { class: 'referenti' }, h('legend', null, 'Referenti'), box, bott('+ Aggiungi referente', () => { if (box.children.length >= 12) return avviso('Al massimo 12 referenti.'); const r = riga(); box.append(r); r.querySelector('input').focus(); }));
   };
 
   /* documenti allegati */
@@ -198,8 +252,8 @@ export function modifica(s, contatto, iniziale, poi) {
       allega.disabled = true; nota.textContent = 'Carico il documento…';
       try {
         const { b, mime } = await prepara(f);
-        await carica(c.id, id, b);
-        const ora = st.pratiche.get(c.id) || c;
+        await carica(mia(), id, b);
+        const ora = st.contatto(c.id);
         await registra({ allegati: [...(ora.d.allegati || []), { id, tipo: t, mime, byte: b.length, nome: f.name }] });
         avviso('Documento allegato.');
         if (dlg.open) riapri();
@@ -223,9 +277,8 @@ export function modifica(s, contatto, iniziale, poi) {
       if (await chiedi('Eliminare il documento?', `${a.tipo} di ${nomeContatto(c.d)}. Si cancella per sempre.`, [['Elimina', 'si', 'via']])) {
         try {
           await fg.domanda({ allegato: { azione: 'togli', id: a.id } });
-          const ora = st.pratiche.get(c.id);
-          c = { ...ora, d: { ...ora.d, allegati: ora.d.allegati.filter(x => x.id !== a.id) } };
-          await st.scrivi(st.tocca(c)); cambiato();
+          const p = st.pratiche.get(mia());
+          await st.scrivi(st.tocca({ ...p, d: { ...p.d, allegati: p.d.allegati.filter(x => x.id !== a.id) } })); cambiato();
           avviso('Documento eliminato.');
         } catch (x) { avviso(x.message); }
       }
@@ -242,20 +295,20 @@ export function modifica(s, contatto, iniziale, poi) {
     if (!await registra()) return;
     dlg.close(); avviso('Contatto salvato.'); poi?.(c);
   } }, h('h2', null, (esiste ? '' : ditta ? 'Nuova ' : 'Nuova ') + (ditta ? esiste ? 'Ditta' : 'ditta' : esiste ? 'Persona' : 'persona')),
-    altrui && h('p', null, 'Inserita da ' + c.altrui + '. ', leggere ? 'La può modificare chi l’ha inserita, o il responsabile. Tu puoi usarla e aggiungere una sede locale.' : 'Le modifiche valgono per tutti.') || '',
+    ditta && esiste && comune(c) && h('div', { class: 'comuni' }, h('p', null, altrui && `Inserita da ${c.altrui}. `, 'Quello che aggiungi o correggi qui lo vedi solo tu.'), modificata(c) && h('div', { class: 'azioni' }, bott('Ripristina i dati comuni', ripristina))) || '',
+    ditta && !esiste && !c.d.ufficiale && h('p', null, `Ragione sociale, partita IVA${c.d.comune?.web ? ', sede legale e sito' : ' e sede legale'} saranno visibili a tutti gli utenti. Il resto lo vedi solo tu.`) || '',
     h('div', { class: 'griglia' }, campi.slice(0, ditta ? 2 : 3).map(casella),
-      ditta && !leggere && h('div', { class: 'campo w4 cercaditta' }, h('div', { class: 'azioni' }, bott('Cerca il nome su internet', e => perNomeDitta(e.currentTarget)), bott('Compila dalla partita IVA', perPiva)), esiti),
+      ditta && !c.d.ufficiale && h('div', { class: 'campo w4 cercaditta' }, h('div', { class: 'azioni' }, !(c.d.comune?.piva || comune(c)?.piva) && bott('Compila dalla partita IVA', perPiva), bott('Cerca il sito web', trovaSito)), esiti),
       campi.slice(ditta ? 2 : 3).map(casella), !ditta && h('datalist', { id: 'k-ruoli' }, RUOLI.map(r => h('option', { value: r }))),
-      !altrui && h('div', { class: 'campo w4' }, h('label', { for: 'k-note' }, ditta ? 'Note (le vedi solo tu)' : 'Note'), h('textarea', { id: 'k-note', maxlength: 2000 }, c.d.note || ''))),
-    ditta && [parteSede.el, referenti()] || '', !altrui && documenti() || '', errore, h('div', { class: 'azioni' }, leggere ? poi && bott('Usa', () => { dlg.close(); poi(c); }, 'primo sempre') : h('button', { type: 'submit', class: 'primo' }, poi ? 'Salva e usa' : 'Salva'),
-      esiste && !leggere && bott('Elimina contatto', async () => {
+      h('div', { class: 'campo w4' }, h('label', { for: 'k-note' }, 'Note'), h('textarea', { id: 'k-note', maxlength: 2000 }, c.d.note || ''))),
+    ditta && [parteSede.el, referenti()] || '', documenti(), errore, h('div', { class: 'azioni' }, h('button', { type: 'submit', class: 'primo' }, poi ? 'Salva e usa' : 'Salva'),
+      esiste && (!altrui || c.puo) && bott('Elimina contatto', async () => {
         const n = (c.d.allegati || []).length;
-        if (!await chiedi('Eliminare il contatto?', `${nomeContatto(c.d)}${n ? (n === 1 ? ' e il suo documento' : ` e i suoi ${n} documenti`) + ' si cancellano per sempre' : ditta ? ' si cancella' : ' si cancella dalla tua rubrica'}${ditta ? ', per tutti gli utenti' : ''}${altrui ? ', con gli eventuali documenti di chi l’ha inserita' : ''}. Le pratiche non cambiano.`, [['Elimina', 'si', 'via']])) return riapri();
-        await st.scrivi(st.tocca({ ...(st.pratiche.get(c.id) || c), eliminata: true, d: {} })); cambiato();
+        if (!await chiedi('Eliminare il contatto?', `${nomeContatto(c.d)}${n ? (n === 1 ? ' e il suo documento' : ` e i suoi ${n} documenti`) + ' si cancellano per sempre' : ditta ? ' si cancella' : ' si cancella dalla tua rubrica'}${comune(c) ? ', per tutti gli utenti' : ''}${altrui ? ', con gli eventuali documenti di chi l’ha inserita' : ''}. Le pratiche non cambiano.`, [['Elimina', 'si', 'via']])) return riapri();
+        for (const p of [st.pratiche.get(c.id), altrui && st.pratiche.get(mia())]) if (p) await st.scrivi(st.tocca({ ...p, eliminata: true, d: {} }));
+        cambiato();
         avviso('Contatto eliminato.');
-      }, 'via'), bott(leggere ? 'Chiudi' : 'Annulla', () => dlg.close(), 'sempre'))));
+      }, 'via'), bott('Annulla', () => dlg.close()))));
   parteSede && parteSede.collega();
-  if (leggere) for (const e of dlg.querySelectorAll('input, select, textarea, button:not(.sempre)')) e.disabled = true;
   if (!dlg.open) dlg.showModal();
-  if (leggere) dlg.scrollTop = 0;
 }
