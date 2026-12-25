@@ -50,7 +50,7 @@ Il verbale lo invia lo script quando si preme "Invia per email". È una mail aut
 
 ## Contatti
 
-Ditte e persone fisiche, scheda **Contatti** del foglio. Ognuno vede solo i propri, e lo controlla lo script. I dati di una ditta si cercano per nome su OpenStreetMap o per partita IVA nell'archivio europeo VIES.
+Ditte e persone fisiche, scheda **Contatti** del foglio. Ognuno vede solo i propri, e lo controlla lo script. I dati di una ditta si cercano per nome (elenchi aperti di Overture Maps, registro mondiale GLEIF, OpenStreetMap) o per partita IVA nell'archivio europeo VIES.
 
 I documenti allegati (carta d'identità, tessera) si cifrano sul dispositivo. Nella scheda nascosta **Allegati** c'è solo il testo cifrato; la chiave sta nelle proprietà dello script, quindi chi apre il foglio non li legge. Eliminando il documento o il contatto si cancella anche la chiave, e non si leggono più nemmeno dalla cronologia. Chi può modificare lo script potrebbe risalire alle chiavi.
 
@@ -92,6 +92,7 @@ La cartella `android/` contiene un'app che apre questo sito e mostra gli avvisi 
 | `tema.js` | Tema chiaro, scuro o come il dispositivo |
 | `sedi.js` | Nome e posizione delle sedi dei Vigili del fuoco, da FireOps. Dati di partenza © OpenStreetMap (ODbL) |
 | `giro.js` | Giro dei sopralluoghi: ordine più corto o scelto a mano nella pagina Itinerario, giorni consigliati, collegamento a Google Maps. Le distanze arrivano da [OSRM](https://project-osrm.org), a cui si inviano solo coordinate arrotondate a circa 100 m |
+| `ditte.js`, `ditte/` | Ricerca delle ditte per nome. Gli elenchi, uno per regione, contengono solo ditte di impianti, gas ed edilizia, senza cellulari né email. Dati: [Overture Maps](https://docs.overturemaps.org/attribution/) ([CDLA Permissive 2.0](https://cdla.dev/permissive-2-0/); Foursquare, Apache 2.0, Copyright 2024 Foursquare Labs, Inc.; AllThePlaces, CC0), versione 2026-12-16, trasformati e filtrati con `strumenti/ditte.py`. Al registro [GLEIF](https://www.gleif.org/) si invia solo il testo cercato |
 | `indirizzo.js` | Comune, via e civico dal punto scelto sulla mappa, e ricerca delle ditte per nome, con [Nominatim](https://nominatim.org) (dati © OpenStreetMap), a cui si inviano solo le coordinate. Rispettare le [regole d'uso](https://operations.osmfoundation.org/policies/nominatim/): al massimo una richiesta al secondo, mai ricerche in serie |
 | `contatti.js` | Rubrica di ditte e persone, con i documenti allegati |
 | `regola.js` | Promemoria del DM 14 maggio 2004 (GPL) e DM 8 novembre 2019 (centrali termiche) per la capacità del deposito |

@@ -67,7 +67,7 @@ export function cercaDitte(q) {
     const primo = (e, ...n) => String(n.map(x => e[x]).find(Boolean) || '').split(';')[0].trim().slice(0, 200);
     return (await r.json()).filter(x => x.name).map(x => {
       const e = x.extratags || {}, a = x.address || {}, c = comuneDi(a);
-      return { nome: x.name.slice(0, 200), indirizzo: [[a.road, a.house_number].filter(Boolean).join(' '), [a.postcode, c?.voce || a.city || a.town || a.village].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+      return { nome: x.name.slice(0, 200), comune: c?.nome || a.city || a.town || a.village || '', indirizzo: [[a.road, a.house_number].filter(Boolean).join(' '), [a.postcode, c?.voce || a.city || a.town || a.village].filter(Boolean).join(' ')].filter(Boolean).join(', '),
         tel: primo(e, 'phone', 'contact:phone', 'mobile', 'contact:mobile'), mail: primo(e, 'email', 'contact:email'), web: primo(e, 'website', 'contact:website', 'url'), piva: /^(IT)?\d{11}$/.test(e['ref:vatin'] || '') ? e['ref:vatin'].replace('IT', '') : '' };
     });
   });

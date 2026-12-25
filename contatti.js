@@ -92,22 +92,34 @@ export function modifica(s, contatto, iniziale, poi) {
     cambiato();
     return true;
   };
-  const metti = r => { for (const [k, v] of Object.entries(r)) if (v && $('k-' + k)) $('k-' + k).value = v; };
+  // Scelta un'altra ditta, i dati messi da una ricerca precedente non devono restare mescolati ai nuovi.
+  let messi = {};
+  const metti = r => {
+    for (const [k, v] of Object.entries(messi)) if ($('k-' + k).value === v) $('k-' + k).value = '';
+    messi = Object.fromEntries(Object.entries(r).filter(([k, v]) => v && $('k-' + k)));
+    for (const [k, v] of Object.entries(messi)) $('k-' + k).value = v;
+  };
 
   /* ricerca su internet, solo per le ditte */
   const esiti = h('div', { class: 'esiti', role: 'status' });
   const impegna = async (b, fn) => { b.disabled = true; esiti.replaceChildren('Cerco…'); try { await fn(); } catch (x) { esiti.replaceChildren(h('p', { class: 'manca' }, x.message)); } b.disabled = false; };
-  const google = q => h('a', { href: 'https://www.google.com/search?q=' + encodeURIComponent(q), target: '_blank', rel: 'noopener noreferrer' }, 'Cerca su Google');
-  const perNomeDitta = e => {
+  const fuori = (testo, url) => h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, testo);
+  const perNomeDitta = async (b, ovunque) => {
     const q = $('k-nome').value.trim();
     if (q.length < 3) { errore.textContent = 'Scrivi il nome della ditta, meglio se con il comune.'; return $('k-nome').focus(); }
     errore.textContent = '';
-    impegna(e.currentTarget, async () => {
-      const l = await (await import('./indirizzo.js')).cercaDitte(q);
-      esiti.replaceChildren(h('p', null, l.length ? 'Scegli quella giusta, poi controlla i dati:' : 'Nessuna ditta trovata con questo nome. Prova con la partita IVA, oppure scrivi i dati a mano.'),
-        l.length > 0 && h('ul', { class: 'trovate' }, l.map(r => h('li', null, h('button', { type: 'button', onclick: () => { metti(r); esiti.replaceChildren('Dati inseriti: controllali prima di salvare.'); } },
-          h('b', null, r.nome), h('span', null, [r.indirizzo, r.tel, r.web].filter(Boolean).join(' · ')))))) || '',
-        h('p', { class: 'muto' }, google(q + ' partita IVA'), '. Dati ', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, '© OpenStreetMap')));
+    await impegna(b, async () => {
+      const [{ cerca: trova, regioneDi }, { provinceDi }] = await Promise.all([import('./ditte.js'), import('./comuni.js')]);
+      const regione = ovunque ? '' : regioneDi(provinceDi(st.profilo().comando)[0]), { ditte, altre, mancano } = await trova(q, regione);
+      esiti.replaceChildren(h('p', null, ditte.length ? 'Scegli quella giusta, poi controlla i dati:' : `Nessuna ditta trovata con questo nome${regione ? ' nella tua regione' : ''}.`),
+        ditte.length > 0 && h('ul', { class: 'trovate' }, ditte.map(r => h('li', null, h('button', { type: 'button', onclick: () => { metti(r); esiti.replaceChildren('Dati inseriti: controllali prima di salvare.'); } },
+          h('b', null, r.nome), h('span', null, [r.indirizzo, r.tel, r.web, r.piva && 'P. IVA ' + r.piva].filter(Boolean).join(' · ')))))) || '',
+        altre > 0 && h('p', null, `Altre ${altre} non mostrate: aggiungi il comune al nome.`) || '',
+        mancano && h('p', null, 'Una delle fonti non ha risposto: l’elenco può essere incompleto.') || '',
+        regione && h('div', { class: 'azioni' }, bott('Cerca in tutta Italia', e => perNomeDitta(e.currentTarget, true))) || '',
+        h('p', null, 'Cerca anche su: ', fuori('PagineGialle', 'https://www.paginegialle.it/ricerca/' + encodeURIComponent(q)), ', ', fuori('Google', 'https://www.google.com/search?q=' + encodeURIComponent(q + ' partita IVA')), ', ',
+          fuori('Registro Imprese', 'https://www.registroimprese.it/'), ', ', fuori('INI-PEC', 'https://www.inipec.gov.it/'), ' (per la PEC).'),
+        h('p', { class: 'muto' }, 'Dati: ', fuori('Overture Maps', 'https://docs.overturemaps.org/attribution/'), ', ', fuori('GLEIF', 'https://www.gleif.org/'), ', ', fuori('© OpenStreetMap', 'https://www.openstreetmap.org/copyright')));
     });
   };
   const perPiva = e => {
@@ -179,7 +191,7 @@ export function modifica(s, contatto, iniziale, poi) {
     dlg.close(); avviso('Contatto salvato.'); poi?.(c);
   } }, h('h2', null, (esiste ? '' : ditta ? 'Nuova ' : 'Nuova ') + (ditta ? esiste ? 'Ditta' : 'ditta' : esiste ? 'Persona' : 'persona')),
     h('div', { class: 'griglia' }, campi.slice(0, ditta ? 2 : 3).map(casella),
-      ditta && h('div', { class: 'campo w4 cercaditta' }, h('div', { class: 'azioni' }, bott('Cerca il nome su internet', perNomeDitta), bott('Compila dalla partita IVA', perPiva)), esiti),
+      ditta && h('div', { class: 'campo w4 cercaditta' }, h('div', { class: 'azioni' }, bott('Cerca il nome su internet', e => perNomeDitta(e.currentTarget)), bott('Compila dalla partita IVA', perPiva)), esiti),
       campi.slice(ditta ? 2 : 3).map(casella), !ditta && h('datalist', { id: 'k-ruoli' }, RUOLI.map(r => h('option', { value: r }))),
       h('div', { class: 'campo w4' }, h('label', { for: 'k-note' }, 'Note'), h('textarea', { id: 'k-note', maxlength: 2000 }, c.d.note || ''))),
     documenti(), errore, h('div', { class: 'azioni' }, h('button', { type: 'submit', class: 'primo' }, poi ? 'Salva e usa' : 'Salva'),
