@@ -50,7 +50,7 @@ Il verbale lo invia lo script quando si preme "Invia per email". È una mail aut
 
 ## Contatti
 
-Ditte e persone fisiche, scheda **Contatti** del foglio. Una ditta si aggiunge dalla partita IVA (archivio europeo VIES e registro GLEIF) e la vedono tutti gli utenti abilitati, con i soli dati comuni: ragione sociale, partita IVA, sede legale e sito, se riporta quella partita IVA. Modifiche, sedi locali, referenti, note, documenti e persone fisiche li vede solo chi li ha scritti. Lo controlla lo script.
+Ditte e persone fisiche, scheda **Contatti** del foglio. Una ditta si aggiunge dalla partita IVA (archivio europeo VIES e registro GLEIF) e la vedono tutti gli utenti abilitati, con i soli dati comuni: ragione sociale, partita IVA, sede legale e sito, se riporta quella partita IVA. I dati comuni li corregge solo il proprietario, con «Correggi per tutti». Modifiche, sedi locali, referenti, note, documenti e persone fisiche li vede solo chi li ha scritti. Lo controlla lo script.
 
 I documenti allegati (carta d'identità, tessera) si cifrano sul dispositivo. Nella scheda nascosta **Allegati** c'è solo il testo cifrato; la chiave sta nelle proprietà dello script, quindi chi apre il foglio non li legge. Eliminando il documento o il contatto si cancella anche la chiave, e non si leggono più nemmeno dalla cronologia. Chi può modificare lo script potrebbe risalire alle chiavi.
 

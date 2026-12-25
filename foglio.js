@@ -10,7 +10,7 @@ export const collegato = () => configurato && ac.collegato();
 // Il nome cambia quando arriva un tipo di dato nuovo: così si rilegge tutto una volta.
 const SEGNO = 'pr-visto-2-', segno = () => SEGNO + ac.utente()?.sub;
 const visto = () => { try { return Number(localStorage.getItem(segno())) || 0; } catch { return 0; } };
-export function dimentica(sub) { cambio = ''; cambi = []; inAttesa = []; try { localStorage.removeItem(SEGNO + sub); } catch { /* niente da togliere */ } }
+export function dimentica(sub) { proprietario = false; cambio = ''; cambi = []; inAttesa = []; try { localStorage.removeItem(SEGNO + sub); } catch { /* niente da togliere */ } }
 
 // Valori leggibili per le colonne del foglio.
 const diImpegno = i => pratiche.get(i.d.pratica)?.d || {};
@@ -31,6 +31,7 @@ export const etichetta = q => [q.numero && 'pratica ' + q.numero, nome(q)].filte
 export let permesso = ''; // 'si', 'attesa' o 'bloccato'
 export let cambio = ''; // nuova mail richiesta e non ancora confermata
 export let cambi = []; // richieste da approvare, solo per il proprietario
+export let proprietario = false; // approva gli iscritti e corregge le ditte per tutti
 export let funzioni = []; // cosa sa fare lo script pubblicato
 export let inAttesa = []; // iscritti da approvare, solo per il proprietario
 export let daConfermare = []; // quelli di loro che non hanno confermato l'email
@@ -78,7 +79,7 @@ export async function sincronizza(approva) {
     if (r.errore === 'cambio') throw new Error(ERRORI.cambio);
     if (r.errore === 'verifica') throw new Error('Prima conferma la tua email: apri il link che hai ricevuto.');
     permesso = r.errore === 'attesa' || r.errore === 'bloccato' ? r.errore : 'si';
-    if (permesso === 'attesa') throw new Error('Iscrizione ricevuta: aspetta che il responsabile la approvi. Intanto le pratiche restano salvate qui.');
+    if (permesso === 'attesa') throw new Error('Iscrizione ricevuta: aspetta che l’Admin la approvi. Intanto le pratiche restano salvate qui.');
     if (permesso === 'bloccato') throw new Error('Questo account non è abilitato.');
     if (r.errore) throw new Error('Il foglio Google ha risposto con un errore: ' + r.errore);
     const inviate = invio.map(p => [p.id, p.agg]);
@@ -99,7 +100,7 @@ export async function sincronizza(approva) {
     }
     dal = r.visto;
     try { localStorage.setItem(segno(), dal); } catch { /* la prossima volta rilegge tutto */ }
-    funzioni = r.funzioni || []; cambio = r.cambio || ''; cambi = r.cambi || [];
+    proprietario = r.proprietario === true; funzioni = r.funzioni || []; cambio = r.cambio || ''; cambi = r.cambi || [];
     inAttesa = r.inAttesa || []; daConfermare = r.daConfermare || [];
     approva = undefined;
     if (invio.length < 50 && (conosce || !funzioni.includes('contatti') || !tutte.some(p => p.tipo === 'contatto'))) return;
