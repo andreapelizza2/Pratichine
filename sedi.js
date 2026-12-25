@@ -1,5 +1,6 @@
 // Sedi dei Vigili del fuoco per provincia, da FireOps (db/sedi, solo quelle convalidate, 23/12/2026): nome, latitudine, longitudine.
 // Tolti i doppioni di FireOps (25/12/2026): stesso nome e stesso posto, una riga sola. Permanenti e volontari nello stesso edificio restano distinti.
+// Malpensa, Sarentino, Acri e Cagliari Molo Dogana: una sede sola, scelta sulle fonti ufficiali (vigilfuoco.it, per Sarentino il nuovo centro di protezione civile).
 // Solo nomi e posizioni delle sedi. Dati di partenza © OpenStreetMap, licenza ODbL.
 import { provinceDi } from './comuni.js';
 
@@ -444,8 +445,7 @@ Distaccamento volontario di Santa Maddalena (Freiwillige Feuerwehr St. Magdalena
 Distaccamento volontario di Santa Maria|46.74386|12.20307
 Distaccamento volontario di Santa Valburga|46.54806|11.00628
 Distaccamento volontario di Santo Stefano|46.77001|11.92338
-Distaccamento volontario di Sarentino (FF Sarnthein)|46.63492|11.35880
-Distaccamento volontario di Sarentino (Freiwillige Feuerwehr Sarnthein)|46.64175|11.35638
+Distaccamento volontario di Sarentino|46.63492|11.35880
 Distaccamento volontario di Sarnes|46.68634|11.64798
 Distaccamento volontario di Scaleres|46.73997|11.59586
 Distaccamento volontario di Scena|46.68803|11.18946
@@ -533,9 +533,8 @@ Sede di Vernuer|46.72622|11.18156`,
   CA: `Sede centrale di Cagliari|39.24364|9.15080
 Direzione regionale Sardegna|39.24317|9.15099
 Distaccamento aeroportuale di Cagliari Elmas|39.25500|9.05655
-Distaccamento di Cagliari|39.21137|9.11358
+Distaccamento cittadino di Cagliari|39.21137|9.11358
 Distaccamento di Carbonia|39.16452|8.51882
-Distaccamento di Cittadino Cagliari|39.21152|9.11370
 Distaccamento di Iglesias|39.30037|8.56430
 Distaccamento di Mandas|39.65216|9.13303
 Distaccamento di San Vito|39.43256|9.54977
@@ -606,7 +605,6 @@ Distaccamento di Paola|39.36316|16.03983
 Distaccamento di Rende|39.34777|16.23661
 Distaccamento di San Giovanni in Fiore|39.26625|16.68209
 Distaccamento di Scalea|39.80045|15.79521
-Distaccamento volontario di Acri|39.50064|16.40508
 Distaccamento volontario di Trebisacce|39.88141|16.54606
 Presidio rurale di Acri|39.50071|16.40514`,
   CT: `Sede centrale di Catania|37.51562|15.07575
@@ -1498,8 +1496,7 @@ Vigili del fuoco -Distaccamento di Pontebba|46.50971|13.34425`,
 Sede centrale di Saronno|45.62436|9.01736
 Sede centrale di Somma Lombardo|45.68168|8.72048
 Sede centrale di Varese|45.83560|8.81954
-Distaccamento aeroportuale di Malpensa (Vigili del Fuoco - Distaccamento Aeroportuale Malpensa)|45.62724|8.72814
-Distaccamento aeroportuale di Malpensa (Vigili del Fuoco Distaccamento Aeroportuale Malpensa)|45.61954|8.71730
+Distaccamento aeroportuale di Malpensa|45.62724|8.72814
 Distaccamento di Ispra|45.80965|8.62340
 Distaccamento di Luino|45.99371|8.73336
 Distaccamento volontario di Gallarate|45.64178|8.78478
