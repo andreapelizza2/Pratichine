@@ -1,5 +1,5 @@
 // Pratiche salvate sul dispositivo (IndexedDB), separate per account.
-import { pulisci, pulisciImpegno, pulisciProfilo, pulisciContatto } from './schema.js';
+import { pulisci, pulisciImpegno, pulisciProfilo, pulisciContatto, inOrdineDiOra } from './schema.js';
 
 export const OSPITE = 'ospite';
 let db = null, conto = OSPITE;
@@ -72,7 +72,7 @@ export const tocca = p => { p.agg = Math.max(Date.now(), p.agg + 1); return p; }
 export const vive = () => [...pratiche.values()].filter(p => !p.eliminata && !p.tipo && !p.d.cestino);
 export const cestino = () => [...pratiche.values()].filter(p => !p.eliminata && !p.tipo && p.d.cestino);
 export const impegni = () => [...pratiche.values()].filter(p => !p.eliminata && p.tipo === 'impegno' && !pratiche.get(p.d.pratica)?.d.cestino)
-  .sort((a, b) => (a.d.data + a.d.ora).localeCompare(b.d.data + b.d.ora));
+  .sort(inOrdineDiOra);
 export const daSincronizzare = () => [...pratiche.values()].filter(p => p.agg !== p.sinc);
 
 // Una pratica di un collega non sta più qui quando la condivisione finisce, e così la ditta che un altro ha eliminato.

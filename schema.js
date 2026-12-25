@@ -264,6 +264,10 @@ export function richieste(d, anno = new Date().getFullYear()) {
 // Impegni: visite, scadenze e promemoria, legati a una pratica oppure no.
 export const SUGGERITI = ['Integrazioni da ricevere', 'Controllo documenti', 'Collaudo decennale serbatoio', 'Telefonare al proprietario'];
 export const MAX_AVVISO = 40320; // 4 settimane
+// Le due mezze giornate dei sopralluoghi, con l'ora da cui parte il giro.
+export const MEZZE = { mattina: '09:00', pomeriggio: '14:00' };
+export const oraOParte = d => d.ora || d.parte || '';
+export const inOrdineDiOra = (a, b) => { const k = d => d.data + (d.ora || MEZZE[d.parte] || ''); return k(a.d).localeCompare(k(b.d)); };
 export function pulisciImpegno(d) {
   const t = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', out = {};
   out.cosa = t(d?.cosa, 200) || 'Impegno';
@@ -274,6 +278,7 @@ export function pulisciImpegno(d) {
   out.avvisi = [...new Set((Array.isArray(d?.avvisi) ? d.avvisi : []).filter(m => Number.isInteger(m) && m >= 5 && m <= MAX_AVVISO))].sort((x, y) => x - y).slice(0, 5);
   out.fatto = d?.fatto === true;
   if (d?.visita === true && out.pratica) out.visita = true; // sopralluogo programmato: entra nel giro del giorno
+  if (out.visita && MEZZE[d.parte]) out.parte = d.parte; // si concorda prima la mezza giornata, poi l'ora
   if (out.visita && Number.isInteger(d.ordine) && d.ordine > 0 && d.ordine < 100) out.ordine = d.ordine; // ordine delle tappe scelto a mano
   return out;
 }
