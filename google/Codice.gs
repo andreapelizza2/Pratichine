@@ -125,6 +125,7 @@ function gestisci_(c) {
   if (c.colleghi) return colleghi_(c.colleghi, email);
   if (c.piva) return impresa_(String(c.piva));
   if (c.sito) return sito_(c.sito);
+  if (c.ditta) return correggiDitta_(c.ditta, email, stato === 'proprietario');
 
   const arrivo = Array.isArray(c.pratiche) ? c.pratiche : [];
   if (arrivo.length > 50) throw new Error('Troppe pratiche in un solo invio.');
@@ -144,8 +145,10 @@ function gestisci_(c) {
     const quote = condivise_();
     arrivo.filter(p => p.altrui).forEach(p => eliminaDitta_(schede[3], p, email, mio, ora, accettate));
     arrivo.filter(p => p.condivisa && !p.altrui).forEach(p => scriviCollega_(schede[0], quote, p, email, ora, accettate));
-    arrivo.filter(p => !p.altrui).forEach(p => fissaComune_(schede[3], p));
+    const fissate = arrivo.filter(p => !p.altrui && fissaComune_(schede[3], p)).map(p => p.id);
     arrivo.filter(p => !p.condivisa && !p.altrui).forEach(p => scrivi_(schede[TIPI.indexOf(p.tipo) + 1], p, email, ora, accettate, daMandare));
+    // Chi non aveva ancora i dati comuni giusti riceve la ditta com'è adesso.
+    fissate.forEach(id => { const n = accettate.indexOf(id); if (n >= 0) { accettate.splice(n, 1); daMandare.add(id); } });
     // Con un contatto se ne vanno anche i suoi documenti.
     arrivo.filter(p => p.tipo === 'contatto' && p.eliminata && !p.altrui && accettate.indexOf(p.id) >= 0).forEach(p => togliAllegati_(email, r => r.contatto === p.id));
 
@@ -161,7 +164,7 @@ function gestisci_(c) {
     const tutti = mio ? utenti_() : [];
     return { cambio: (utenti_().find(u => u.email === email) || {}).nuova || '', cambi: tutti.filter(u => u.nuova && u.nuova[0] !== '>' && u.stato === 'abilitato').map(u => ({ da: u.email, a: u.nuova })),
       inAttesa: attesa.map(u => u.email), daConfermare: attesa.filter(u => u.id).map(u => u.email), formato: 'pratichine', funzioni: ['contatti', 'verbale', 'cambio', 'colleghi', 'ditte'], accettate: accettate, pratiche: uscita, condivise: perCollega_(schede[0], quote, email), ditte: c.ditte ? ditte_(schede[3], email, mio) : undefined,
-      visto: Math.max(ultimo, accettate.length ? ora : 0) };
+      proprietario: mio, visto: Math.max(ultimo, accettate.length || fissate.length ? ora : 0) };
   } finally { lucchetto.releaseLock(); }
 }
 
@@ -260,11 +263,11 @@ function perCollega_(f, quote, email) {
 }
 // Qualifica, cognome, nome e Comando dai profili. Le mail non escono mai da qui.
 function nomi_() {
-  const f = apri_('Turni', ''), nomi = {};
+  const f = apri_('Turni', ''), nomi = {}, admin = new Set(utenti_().filter(u => u.stato === 'proprietario').map(u => u.email));
   f.tab.slice(1).forEach(r => {
     try {
       const p = JSON.parse(r[f.col('Dati')]).d || {}, chi = [p.cognome, p.nome].filter(Boolean).join(' ');
-      if (chi) nomi[String(r[f.col('Account')]).toLowerCase()] = riga_([p.qualifica, chi].filter(Boolean).join(' ') + (p.comando ? ', Comando di ' + p.comando : ''));
+      if (chi) nomi[String(r[f.col('Account')]).toLowerCase()] = riga_([p.qualifica, chi].filter(Boolean).join(' ') + (p.comando ? ', Comando di ' + p.comando : '') + (admin.has(String(r[f.col('Account')]).toLowerCase()) ? ' (Admin)' : ''));
     } catch (x) { /* riga senza profilo */ }
   });
   return nomi;
@@ -285,9 +288,14 @@ function comune_(d) {
 }
 // Modificare la propria ditta non cambia i dati comuni. Si può solo aggiungere la partita IVA, se mancava.
 function fissaComune_(f, p) {
-  if (p.tipo !== 'contatto' || p.eliminata || !p.d) return;
+  if (p.tipo !== 'contatto' || p.eliminata || !p.d) return false;
   const i = f.righe.get(p.id), prima = i === undefined ? null : JSON.parse(f.tab[i][f.col('Dati')]), c = prima && !prima.eliminata ? comune_(prima.d) : null;
-  if (c) p.d.comune = c.piva || !p.d.piva ? c : Object.assign({}, c, { piva: p.d.piva });
+  if (!c) return false;
+  const mandati = JSON.stringify(comune_({ genere: 'ditta', comune: p.d.comune || {} })), giusti = c.piva || !p.d.piva ? c : comune_({ genere: 'ditta', comune: Object.assign({}, c, { piva: p.d.piva }) });
+  p.d.comune = giusti;
+  if (mandati === JSON.stringify(giusti)) return false;
+  p.agg += 1; // la versione salvata è diversa da quella arrivata
+  return true;
 }
 function ditte_(f, email, mio) {
   const uscita = new Map(), di = [], mie = new Set();
@@ -308,6 +316,37 @@ function ditte_(f, email, mio) {
   const nomi = di.length ? nomi_() : {};
   di.forEach(([id, account]) => { uscita.get(id).altrui = nomi[account] || 'un altro utente'; });
   return [...uscita.values()];
+}
+// Il proprietario corregge i dati comuni, per tutti. Nelle copie personali cambia solo quello che era uguale ai dati comuni di prima.
+const COLONNE_COMUNI = { nome: 'Nome', piva: 'Partita IVA', indirizzo: 'Indirizzo', web: 'Sito web' };
+function correggiDitta_(c, email, mio) {
+  if (!mio) throw new Error('I dati comuni li corregge solo l’Admin.');
+  const nuovi = comune_({ genere: 'ditta', comune: c.comune || {} }), id = String(c.id);
+  if (!nuovi) throw new Error('Scrivi la ragione sociale.');
+  if (nuovi.piva && !/^\d{11}$/.test(nuovi.piva)) throw new Error('La partita IVA ha 11 cifre.');
+  if (nuovi.web && !/^https?:\/\//i.test(nuovi.web)) throw new Error('Il sito web non è valido.');
+  const lucchetto = LockService.getScriptLock();
+  lucchetto.waitLock(20000);
+  try {
+    const f = apri_('Contatti', email), righe = f.tab.map((r, i) => i && r[f.col('ID')] && !r[f.col('Eliminata')] ? { i, p: JSON.parse(r[f.col('Dati')]) } : null).filter(Boolean);
+    const sua = righe.find(r => r.p.id === id && comune_(r.p.d));
+    if (!sua) throw new Error('Questa ditta non è più in rubrica.');
+    const prima = comune_(sua.p.d);
+    if (nuovi.piva && nuovi.piva !== prima.piva && righe.some(r => r !== sua && (comune_(r.p.d) || {}).piva === nuovi.piva)) throw new Error('C’è già un’altra ditta con questa partita IVA.');
+    const ora = Math.max(Date.now(), f.ultimo + 1);
+    righe.filter(r => r === sua || r.p.d.correzione === id).forEach(({ i, p }) => {
+      const d = Object.assign({}, p.d), mostra = {};
+      COMUNI_DITTA.forEach(k => {
+        if ((d[k] || '') !== (prima[k] || '')) return; // corretto da questa persona: resta
+        if (nuovi[k]) d[k] = nuovi[k]; else delete d[k];
+        mostra[COLONNE_COMUNI[k]] = k === 'nome' ? [d.nome, d.sede].filter(Boolean).join(', ') : d[k] || '';
+      });
+      if (p === sua.p) d.comune = nuovi;
+      riscrivi_(f, i, { id: p.id, tipo: 'contatto', creata: p.creata, agg: p.agg + 1, d, mostra }, String(f.tab[i][f.col('Account')]).toLowerCase(), ora, t => t in mostra);
+    });
+    SpreadsheetApp.flush();
+    return { corretta: id };
+  } finally { lucchetto.releaseLock(); }
 }
 // Il proprietario può eliminare una ditta inserita da un altro.
 function eliminaDitta_(f, p, email, mio, ora, accettate) {

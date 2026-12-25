@@ -182,6 +182,31 @@ export function modifica(s, contatto, iniziale, poi, nota) {
     riapri();
   };
 
+  // Solo per il proprietario: cambia i dati comuni, per tutti gli utenti.
+  const perTutti = async () => {
+    if (!await registra()) return;
+    const base = comune(c), campo = (k, l, a) => h('div', { class: 'campo' }, h('label', { for: 'k-t-' + k }, l), h('input', { id: 'k-t-' + k, value: base[k] || '', autocomplete: 'off', maxlength: 200, ...a }));
+    const ko = h('p', { class: 'manca', role: 'alert' }), vai = h('button', { type: 'submit', class: 'primo' }, 'Correggi per tutti');
+    dlg.replaceChildren(h('form', { novalidate: true, onsubmit: async e => {
+      e.preventDefault();
+      const v = Object.fromEntries(['nome', 'piva', 'indirizzo', 'web'].map(k => [k, $('k-t-' + k).value.trim()]));
+      v.piva = spazi(v.piva); ko.textContent = '';
+      if (!v.nome) { ko.textContent = 'Scrivi la ragione sociale.'; return; }
+      if (v.piva ? !pivaValida(v.piva) : base.piva) { ko.textContent = 'La partita IVA non è corretta: controlla le 11 cifre.'; return; }
+      if (v.web && !(v.web = sito(v.web))) { ko.textContent = 'Questo indirizzo web non è valido.'; return; }
+      vai.disabled = true;
+      try {
+        await s.aggiorna(); // prima partono le modifiche rimaste qui
+        await fg.domanda({ ditta: { id: c.id, comune: v } });
+        await s.aggiorna();
+        if (!dlg.open || !vai.isConnected) return;
+        cambiato(); avviso('Dati corretti per tutti.'); riapri();
+      } catch (x) { ko.textContent = x.message; vai.disabled = false; }
+    } }, h('h2', null, 'Correggi per tutti'), h('p', null, 'Questi dati li vedono tutti gli utenti. Chi li ha già corretti per conto suo tiene la propria versione.'),
+      campo('nome', 'Ragione sociale'), campo('piva', 'Partita IVA', { inputmode: 'numeric' }), campo('indirizzo', 'Sede legale'), campo('web', 'Sito web', { inputmode: 'url' }), ko,
+      h('div', { class: 'azioni' }, vai, bott('Annulla', riapri))));
+  };
+
   /* sito web e dati dalla partita IVA */
   const esiti = h('div', { class: 'esiti', role: 'status' }, nota || '');
   const impegna = async (b, fn) => { b.disabled = true; esiti.replaceChildren('Cerco…'); try { await fn(await import('./ditte.js')); } catch (x) { esiti.replaceChildren(h('p', { class: 'manca' }, x.message)); } b.disabled = false; };
@@ -295,7 +320,7 @@ export function modifica(s, contatto, iniziale, poi, nota) {
     if (!await registra()) return;
     dlg.close(); avviso('Contatto salvato.'); poi?.(c);
   } }, h('h2', null, (esiste ? '' : ditta ? 'Nuova ' : 'Nuova ') + (ditta ? esiste ? 'Ditta' : 'ditta' : esiste ? 'Persona' : 'persona')),
-    ditta && esiste && comune(c) && h('div', { class: 'comuni' }, h('p', null, altrui && `Inserita da ${c.altrui}. `, 'Quello che aggiungi o correggi qui lo vedi solo tu.'), modificata(c) && h('div', { class: 'azioni' }, bott('Ripristina i dati comuni', ripristina))) || '',
+    ditta && esiste && comune(c) && h('div', { class: 'comuni' }, h('p', null, altrui && `Inserita da ${c.altrui}. `, 'Quello che aggiungi o correggi qui lo vedi solo tu.'), h('div', { class: 'azioni' }, modificata(c) && bott('Ripristina i dati comuni', ripristina), fg.proprietario && bott('Correggi per tutti', perTutti))) || '',
     ditta && !esiste && !c.d.ufficiale && h('p', null, `Ragione sociale, partita IVA${c.d.comune?.web ? ', sede legale e sito' : ' e sede legale'} saranno visibili a tutti gli utenti. Il resto lo vedi solo tu.`) || '',
     h('div', { class: 'griglia' }, campi.slice(0, ditta ? 2 : 3).map(casella),
       ditta && !c.d.ufficiale && h('div', { class: 'campo w4 cercaditta' }, h('div', { class: 'azioni' }, !(c.d.comune?.piva || comune(c)?.piva) && bott('Compila dalla partita IVA', perPiva), bott('Cerca il sito web', trovaSito)), esiti),

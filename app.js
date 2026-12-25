@@ -230,7 +230,8 @@ function statoTesto() {
   const n = st.daSincronizzare().length;
   return n ? `Salvato qui, ${n === 1 ? '1 modifica' : n + ' modifiche'} da inviare al foglio` : 'Sincronizzato con il foglio Google';
 }
-function stato() { document.querySelectorAll('.stato').forEach(e => { e.textContent = statoTesto(); }); }
+function chiSono() { const { cognome, nome } = st.profilo(); return [nome, cognome].filter(Boolean).join(' ') || (conto && conto.nome !== conto.email ? conto.nome : ''); }
+function stato() { if ($('chi')) $('chi').textContent = chiSono(); if ($('ruolo')) $('ruolo').hidden = !fg.proprietario; document.querySelectorAll('.stato').forEach(e => { e.textContent = statoTesto(); }); }
 
 /* ---------- notifiche dell'app Android ---------- */
 // L'app riceve l'elenco completo a ogni modifica e tiene lei le sveglie, anche da chiusa.
@@ -1548,10 +1549,10 @@ function datiAccesso() {
     }, 'primo'), bott('Rimanda l’email', () => ac.confermaEmail().then(() => avviso('Email inviata.')).catch(e => avviso(e.message))),
     bott('Annulla', () => { ac.esci(); disegna(); }))];
   if (!conto) return [h('p', null, 'Per creare e modificare le pratiche serve un account. Le ritrovi su telefono e computer, salvate nel foglio Google “Pratichine”, e ognuno vede solo le proprie.'), modulo()];
-  return [h('p', null, ...(conto.nome !== conto.email ? [h('b', null, conto.nome), h('br')] : []), conto.email), h('p', { class: 'stato' }, statoTesto()),
+  return [h('p', null, h('b', { id: 'chi' }, chiSono()), ' ', h('span', { id: 'ruolo', class: 'ruolo', hidden: !fg.proprietario }, 'Admin'), h('br'), conto.email), h('p', { class: 'stato' }, statoTesto()),
     fg.permesso === 'attesa' && h('p', { class: 'sugg' }, 'Iscrizione in attesa di approvazione. Le pratiche restano su questo dispositivo finché non viene approvata.'),
     h('div', { class: 'azioni' }, ac.collegato() && bott('Sincronizza ora', premiSincronizza, 'primo'), bott('Esci', esci), ac.collegato() && !fg.cambio && bott('Cambia mail', cambiaMail)),
-    ac.collegato() && fg.cambio && h('div', { class: 'sugg' }, h('p', null, 'Cambio in corso verso ', h('b', null, fg.cambio), '. Apri il link che hai ricevuto lì, poi esci ed entra con la nuova mail e la stessa password. Se il link non arriva, il cambio può approvarlo il responsabile; per l’account del responsabile il link è obbligatorio.'),
+    ac.collegato() && fg.cambio && h('div', { class: 'sugg' }, h('p', null, 'Cambio in corso verso ', h('b', null, fg.cambio), '. Apri il link che hai ricevuto lì, poi esci ed entra con la nuova mail e la stessa password. Se il link non arriva, il cambio può approvarlo l’Admin; per l’account dell’Admin il link è obbligatorio.'),
       bott('Annulla il cambio', async () => { try { await fg.annullaCambio(); avviso('Cambio annullato.'); } catch (e) { avviso(e.message); } disegna(); })),
     ac.collegato() ? h('div', { id: 'impronta' }) : h('div', null, h('p', { class: 'sugg' }, 'Per sincronizzare rientra con il tuo account.'), modulo(conto.email))];
 }
