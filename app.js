@@ -386,15 +386,15 @@ let cercaContatto = '';
 function righeContatti() {
   const persone = rotta() === 'persone', l = ru.cerca(cercaContatto, persone ? 'persona' : 'ditta'), box = $('rubrica');
   if (!box) return;
-  box.replaceChildren(l.length ? h('ul', { class: 'elenco rubrica' }, l.map(c => { const { d } = c, n = nomeContatto(d), web = d.web && sito(d.web), doc = (d.allegati || []).length; return h('li', null,
-    h('button', { type: 'button', onclick: () => ru.modifica(attrezzi(), c) }, h('b', null, n), h('span', { class: 'muto' }, [d.ruolo, d.referente && 'Riferimento: ' + d.referente, d.indirizzo, doc > 0 && (doc === 1 ? '1 documento' : doc + ' documenti')].filter(Boolean).join(' · '))),
+  box.replaceChildren(l.length ? h('ul', { class: 'elenco rubrica' }, l.map(c => { const { d } = c, n = ru.nomeDi(c), sedi = ru.sediDi(c.id).length, web = d.web && sito(d.web), doc = (d.allegati || []).length; return h('li', null,
+    h('button', { type: 'button', onclick: () => ru.modifica(attrezzi(), c) }, h('b', null, n), h('span', { class: 'muto' }, [d.ruolo, d.ufficiale && 'Sede locale', sedi > 0 && (sedi === 1 ? '1 sede locale' : sedi + ' sedi locali'), d.referenti?.length > 0 && 'Riferimento: ' + d.referenti.map(r => r.nome).join(', '), d.indirizzo, c.altrui && 'Inserita da ' + c.altrui, doc > 0 && (doc === 1 ? '1 documento' : doc + ' documenti')].filter(Boolean).join(' · '))),
     web && !cornice && h('a', { class: 'sitoweb', href: web, target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Sito web di ' + n }, 'Sito'), contatti({ x_tel: d.tel, x_mail: d.mail || d.pec }, 'x', n)); }))
     : h('div', { class: 'vuoto' }, h('h3', null, cercaContatto ? 'Nessun contatto trovato' : persone ? 'Ancora nessuna persona' : 'Ancora nessuna ditta'),
       h('p', null, cercaContatto ? 'Prova con meno parole.' : 'Quello che salvi qui lo scegli da un elenco quando compili i soggetti di una pratica.')));
 }
 function disegnaContatti() {
   const persone = rotta() === 'persone', nuovo = () => ru.modifica(attrezzi(), null, { genere: persone ? 'persona' : 'ditta', [persone ? 'cognome' : 'nome']: ru.cerca(cercaContatto).length ? '' : cercaContatto });
-  vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Contatti'), h('p', null, 'La tua rubrica: ogni utente vede solo la propria.'),
+  vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Contatti'), h('p', null, persone ? 'Le persone che salvi qui le vedi solo tu.' : 'Le ditte sono comuni a tutti gli utenti abilitati. Le modifica chi le ha inserite, o il responsabile.'),
     linguette(persone ? 'persone' : 'contatti', [['contatti', 'Ditte'], ['persone', 'Persone fisiche']], 'Contatti'),
     h('div', { class: 'conbott cercacontatti' }, h('input', { id: 'cerca-contatti', type: 'search', 'aria-label': 'Cerca nei contatti', placeholder: 'Cerca nome, telefono, comune', value: cercaContatto, oninput: e => { cercaContatto = e.target.value; righeContatti(); } }),
       bott(persone ? 'Nuova persona' : 'Nuova ditta', nuovo, 'primo')), h('div', { id: 'rubrica' })));
@@ -403,19 +403,20 @@ function disegnaContatti() {
 // Nei soggetti della pratica: si sceglie dalla rubrica, oppure si aggiunge chi manca.
 function sceltaContatto(p, titolo) {
   const el = h('input', { id: 'k-' + p + '-cerca', type: 'text', autocomplete: 'off', placeholder: 'Cerca nei contatti, o aggiungi', 'aria-label': `${titolo}: scegli dai contatti` });
-  const k = x => p + '_' + x, chiavi = ['cognome', 'nome', 'tel', 'mail', 'ci'];
-  const usa = c => {
+  const k = x => p + '_' + x, chiavi = ['cognome', 'nome', 'tel', 'mail', 'ci', ...(p === 'tec' ? [] : ['rif'])];
+  const usa = (c, r = {}) => {
     const d = c.d, prima = Object.fromEntries(chiavi.map(x => [x, aperta.d[k(x)] || ''])), id = aperta.id;
     const metti = v => { for (const [x, t] of Object.entries(v)) modifica(k(x), t); if (sezione === 'soggetti') { apriSezione('soggetti'); $('c-' + k('cognome'))?.focus({ preventScroll: true }); } };
     const ci = (d.allegati || []).some(a => a.tipo !== DOCUMENTI_CONTATTO[2]);
-    metti({ ...(d.genere === 'persona' ? { cognome: d.cognome || '', nome: d.nome || '' } : { cognome: d.nome || '', nome: '' }), tel: d.tel || '', mail: d.mail || d.pec || '', ci: ci ? 'si' : '' });
-    avviso(nomeContatto(d) + ' inserito.', ['Annulla', () => aperta?.id === id && metti(prima)]);
+    metti({ ...(d.genere === 'persona' ? { cognome: d.cognome || '', nome: d.nome || '' } : { cognome: ru.nomeDi(c), nome: '' }), tel: r.tel || d.tel || '', mail: r.mail || d.mail || d.pec || '', ci: ci ? 'si' : '', ...(p === 'tec' ? {} : { rif: r.nome || '' }) });
+    avviso([r.nome, ru.nomeDi(c)].filter(Boolean).join(', ') + (d.genere === 'ditta' && !r.nome ? ' inserita.' : ' inserito.'), ['Annulla', () => aperta?.id === id && metti(prima)]);
   };
   const nuovo = (genere, d) => ru.modifica(attrezzi(), null, { genere, ...d }, usa);
   const { lista, chiudi } = suggerisci(el, 'Contatti', q => {
     const prima = ['tec', 'prop', 'altro'].includes(p) ? 'persona' : 'ditta', l = ru.cerca(q), d = aperta.d, n = [d[k('cognome')], d[k('nome')]].filter(Boolean).join(' ');
     const [cognome, ...resto] = q.split(/\s+/);
-    return [...l.filter(c => c.d.genere === prima), ...l.filter(c => c.d.genere !== prima)].slice(0, 50).map(c => ({ testo: nomeContatto(c.d), sotto: [c.d.ruolo || (c.d.genere === 'ditta' && 'Ditta'), c.d.indirizzo || c.d.tel].filter(Boolean).join(' · '), fai: () => usa(c) }))
+    return [...l.filter(c => c.d.genere === prima), ...l.filter(c => c.d.genere !== prima)].slice(0, 50).flatMap(c => [{ testo: ru.nomeDi(c), sotto: [c.d.ruolo || (c.d.genere === 'ditta' && (c.d.ufficiale ? 'Sede locale' : 'Ditta')), c.d.indirizzo || c.d.tel].filter(Boolean).join(' · '), fai: () => usa(c) },
+      ...(p === 'tec' ? [] : c.d.referenti || []).map(r => ({ testo: `${r.nome}, ${ru.nomeDi(c)}`, sotto: ['Referente', r.ruolo, r.tel].filter(Boolean).join(' · '), fai: () => usa(c, r) }))])
       .concat(n && !ru.trovato(n) ? [{ testo: `Salva “${n}” tra le persone`, classe: 'aggiungi', fai: () => nuovo('persona', { cognome: d[k('cognome')], nome: d[k('nome')], tel: d[k('tel')], mail: d[k('mail')] }) },
         { testo: `Salva “${n}” tra le ditte`, classe: 'aggiungi', fai: () => nuovo('ditta', { nome: n, tel: d[k('tel')], mail: d[k('mail')] }) }] : [])
       .concat([{ testo: q ? `Cerca o aggiungi la ditta “${q}”` : 'Nuova ditta', classe: 'aggiungi', fai: () => nuovo('ditta', { nome: q }) },
@@ -1196,7 +1197,7 @@ async function colleghi() {
   if (cornice || !fg.collegato()) return;
   const p = aperta, box = h('div', { class: 'colleghi' }), errore = h('p', { class: 'manca', role: 'alert' });
   $('sezione').querySelector('.sezione').append(h('h3', null, 'Revisione con un collega'),
-    h('p', { class: 'muto' }, 'Chi scegli vede questa pratica nel suo elenco e la apre anche dal QR. Può compilare e firmare solo la revisione. I tuoi contatti e i documenti allegati restano privati.'), box, errore);
+    h('p', { class: 'muto' }, 'Chi scegli vede questa pratica nel suo elenco e la apre anche dal QR. Può compilare e firmare solo la revisione. Le tue persone e i documenti allegati restano privati.'), box, errore);
   const chiama = async cosa => {
     errore.textContent = '';
     for (const e of box.querySelectorAll('button,select')) e.disabled = true;

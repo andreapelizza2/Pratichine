@@ -141,10 +141,11 @@ function gestisci_(c) {
     const ultimo = Math.max(...schede.map(f => f.ultimo)), ora = Math.max(Date.now(), ultimo + 1);
     const accettate = [], daMandare = new Set();
     const quote = condivise_();
-    arrivo.filter(p => p.condivisa).forEach(p => scriviCollega_(schede[0], quote, p, email, ora, accettate));
-    arrivo.filter(p => !p.condivisa).forEach(p => scrivi_(schede[TIPI.indexOf(p.tipo) + 1], p, email, ora, accettate, daMandare));
+    arrivo.filter(p => p.altrui).forEach(p => scriviDitta_(schede[3], p, email, mio, ora, accettate));
+    arrivo.filter(p => p.condivisa && !p.altrui).forEach(p => scriviCollega_(schede[0], quote, p, email, ora, accettate));
+    arrivo.filter(p => !p.condivisa && !p.altrui).forEach(p => scrivi_(schede[TIPI.indexOf(p.tipo) + 1], p, email, ora, accettate, daMandare));
     // Con un contatto se ne vanno anche i suoi documenti.
-    arrivo.filter(p => p.tipo === 'contatto' && p.eliminata && accettate.indexOf(p.id) >= 0).forEach(p => togliAllegati_(email, r => r.contatto === p.id));
+    arrivo.filter(p => p.tipo === 'contatto' && p.eliminata && !p.altrui && accettate.indexOf(p.id) >= 0).forEach(p => togliAllegati_(email, r => r.contatto === p.id));
 
     togliCondivise_(q => q.email === email && arrivo.some(p => p.id === q.pratica && p.eliminata && !p.condivisa && accettate.indexOf(p.id) >= 0));
 
@@ -157,7 +158,7 @@ function gestisci_(c) {
     const attesa = mio ? utenti_().filter(u => u.stato === 'in attesa') : [];
     const tutti = mio ? utenti_() : [];
     return { cambio: (utenti_().find(u => u.email === email) || {}).nuova || '', cambi: tutti.filter(u => u.nuova && u.nuova[0] !== '>' && u.stato === 'abilitato').map(u => ({ da: u.email, a: u.nuova })),
-      inAttesa: attesa.map(u => u.email), daConfermare: attesa.filter(u => u.id).map(u => u.email), formato: 'pratichine', funzioni: ['contatti', 'verbale', 'cambio', 'colleghi'], accettate: accettate, pratiche: uscita, condivise: perCollega_(schede[0], quote, email),
+      inAttesa: attesa.map(u => u.email), daConfermare: attesa.filter(u => u.id).map(u => u.email), formato: 'pratichine', funzioni: ['contatti', 'verbale', 'cambio', 'colleghi', 'ditte'], accettate: accettate, pratiche: uscita, condivise: perCollega_(schede[0], quote, email), ditte: c.ditte ? ditte_(schede[3], email, mio) : undefined,
       visto: Math.max(ultimo, accettate.length ? ora : 0) };
   } finally { lucchetto.releaseLock(); }
 }
@@ -265,6 +266,43 @@ function nomi_() {
     } catch (x) { /* riga senza profilo */ }
   });
   return nomi;
+}
+
+/**
+ * Le ditte sono di tutti gli utenti abilitati: ognuno riceve anche quelle inserite dagli altri, senza note né documenti.
+ * Le modifica e le elimina solo chi le ha inserite, oppure il proprietario. Le persone fisiche restano di chi le ha scritte.
+ */
+const PRIVATE_DITTA = ['note', 'allegati'], COLONNE_PRIVATE_DITTA = ['Note', 'Documenti'];
+function ditte_(f, email, mio) {
+  const uscita = new Map(), di = [];
+  f.tab.forEach((r, i) => {
+    const id = String(r[f.col('ID')]), account = String(r[f.col('Account')]).toLowerCase();
+    if (!i || !id || account === email || r[f.col('Eliminata')] || f.righe.has(id) || uscita.has(id)) return;
+    const p = JSON.parse(r[f.col('Dati')]);
+    if (p.eliminata || !p.d || p.d.genere !== 'ditta') return;
+    const d = Object.assign({}, p.d);
+    PRIVATE_DITTA.forEach(k => delete d[k]);
+    di.push([id, account]);
+    uscita.set(id, { id, tipo: 'contatto', creata: p.creata, agg: p.agg, d, puo: mio });
+  });
+  const nomi = di.length ? nomi_() : {};
+  di.forEach(([id, account]) => { uscita.get(id).altrui = nomi[account] || 'un altro utente'; });
+  return [...uscita.values()];
+}
+// Il proprietario corregge o elimina una ditta inserita da un altro. Note e documenti di chi l'ha inserita non si toccano.
+function scriviDitta_(f, p, email, mio, ora, accettate) {
+  if (!mio) return;
+  const i = f.tab.findIndex((r, n) => n > 0 && String(r[f.col('ID')]) === p.id && String(r[f.col('Account')]).toLowerCase() !== email);
+  if (i < 0) return;
+  const q = JSON.parse(f.tab[i][f.col('Dati')]), account = String(f.tab[i][f.col('Account')]).toLowerCase();
+  if (q.eliminata || q.d.genere !== 'ditta' || q.agg > p.agg) return;
+  if (q.agg < p.agg) {
+    const d = Object.assign({}, p.d, { genere: 'ditta' });
+    PRIVATE_DITTA.forEach(k => { if (q.d[k] === undefined) delete d[k]; else d[k] = q.d[k]; });
+    riscrivi_(f, i, { id: q.id, tipo: 'contatto', creata: q.creata, agg: p.agg, eliminata: p.eliminata, d, mostra: p.mostra }, account, ora, t => COLONNE_PRIVATE_DITTA.indexOf(t) < 0);
+    if (p.eliminata) togliAllegati_(account, r => r.contatto === p.id);
+  }
+  accettate.push(p.id);
 }
 function colleghi_(c, email) {
   const lucchetto = LockService.getScriptLock();

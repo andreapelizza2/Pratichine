@@ -34,7 +34,7 @@ async function registro(q, parole) {
   if (!r.ok) throw new Error('Registro non disponibile');
   return (await r.json()).data.map(x => x.attributes.entity).filter(e => e.status === 'ACTIVE').map(e => {
     const a = e.legalAddress, comune = maiuscole(a.city || '');
-    return { nome: e.legalName.name.slice(0, 200), comune, indirizzo: [maiuscole((a.addressLines || []).join(', ')), [a.postalCode, comune].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+    return { nome: e.legalName.name.slice(0, 200), sigla: (a.region || '').slice(3), comune, indirizzo: [maiuscole((a.addressLines || []).join(', ')), [a.postalCode, comune].filter(Boolean).join(' ')].filter(Boolean).join(', '),
       piva: pivaValida(e.registeredAs || '') ? e.registeredAs : '' };
   }).filter(d => { const t = norm(d.nome) + ' ' + norm(d.comune); return parole.every(p => t.includes(p)); });
 }
@@ -51,7 +51,9 @@ export async function cerca(q, regione, quante = 12) {
     const id = chiave(d.nome) + '|' + norm(d.comune || d.indirizzo), gia = uniche.get(id);
     if (gia) { for (const c of ['indirizzo', 'tel', 'mail', 'web', 'piva']) gia[c] ||= d[c]; } else uniche.set(id, { ...d });
   }
-  const voto = d => { const n = chiave(d.nome); return n === k ? 0 : n.startsWith(k) ? 1 : parole.every(p => n.includes(p)) ? 2 : 3; };
+  // Prima la regione di chi cerca, poi il nome più simile.
+  const lontana = d => regione && d.sigla && regioneDi(d.sigla) !== regione ? 10 : 0;
+  const voto = d => lontana(d) + (() => { const n = chiave(d.nome); return n === k ? 0 : n.startsWith(k) ? 1 : parole.every(p => n.includes(p)) ? 2 : 3; })();
   const l = [...uniche.values()].map(d => [voto(d), d]).sort((a, b) => a[0] - b[0] || a[1].nome.localeCompare(b[1].nome, 'it')).map(x => x[1]);
   return { ditte: l.slice(0, quante), altre: Math.max(0, l.length - quante), mancano: esiti.some(e => e.status === 'rejected') };
 }

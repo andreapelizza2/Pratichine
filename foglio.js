@@ -17,7 +17,7 @@ const diImpegno = i => pratiche.get(i.d.pratica)?.d || {};
 function mostra(p) {
   if (p.eliminata) return {};
   if (p.tipo === 'profilo') return { Cognome: p.d.cognome, Nome: p.d.nome, 'Mail istituzionale': p.d.mail, Turno: p.d.turno === 'G' ? 'Giornaliero' : p.d.turno, Salto: p.d.salto, Comando: p.d.comando, Qualifica: p.d.qualifica, Sede: p.d.sede, 'Coordinate sede': p.d.sede_punto };
-  if (p.tipo === 'contatto') return { Tipo: p.d.genere === 'persona' ? 'Persona fisica' : 'Ditta', Nome: nomeContatto(p.d), Ruolo: p.d.ruolo, 'Partita IVA': p.d.piva, Riferimento: p.d.referente, Telefono: p.d.tel, Mail: p.d.mail, PEC: p.d.pec,
+  if (p.tipo === 'contatto') return { Tipo: p.d.genere === 'persona' ? 'Persona fisica' : 'Ditta', Nome: nomeContatto(p.d), Ruolo: p.d.ruolo, 'Partita IVA': p.d.piva, Sede: p.d.sede, Riferimento: (p.d.referenti || []).map(r => [r.nome, r.ruolo, r.tel, r.mail].filter(Boolean).join(', ')).join('; '), Telefono: p.d.tel, Mail: p.d.mail, PEC: p.d.pec,
     'Sito web': p.d.web, Indirizzo: p.d.indirizzo, Note: p.d.note, Documenti: (p.d.allegati || []).map(a => a.tipo).join(', ') };
   if (p.tipo !== 'impegno') return { ...Object.fromEntries(CAMPI.map(c => [intestazione(c), testo(c, p.d[c.k])])),
     Stato: semaforo(p.d).nome, 'Scadenza integrazioni': (scadenza(p.d)?.limite || '').split('-').reverse().join('/') };
@@ -72,7 +72,7 @@ export async function sincronizza(approva) {
     const gettone = await ac.prendiGettone();
     // I contatti partono solo se lo script pubblicato li conosce.
     const tutte = daSincronizzare(), conosce = funzioni.includes('contatti'), invio = tutte.filter(p => conosce || p.tipo !== 'contatto').slice(0, 50);
-    const r = await chiedi({ gettone, dal, approva, contatti: true, pratiche: invio.map(p => ({ ...pulita(p), base: p.sinc, mostra: mostra(p) })) });
+    const r = await chiedi({ gettone, dal, approva, contatti: true, ditte: true, pratiche: invio.map(p => ({ ...pulita(p), base: p.sinc, mostra: mostra(p) })) });
     if (r.errore === 'accesso') { ac.esci(); throw new Error('Accesso scaduto: rientra con il tuo account.'); }
     if (r.errore === 'spostata') throw Object.assign(new Error(ERRORI.spostata), { spostata: true });
     if (r.errore === 'cambio') throw new Error(ERRORI.cambio);
@@ -87,6 +87,12 @@ export async function sincronizza(approva) {
     const condivise = new Map((r.condivise || []).map(p => [p.id, String(p.condivisa).slice(0, 200)]));
     for (const p of [...pratiche.values()]) if (p.condivisa && !condivise.has(p.id)) await lascia(p.id);
     if (condivise.size) await unisci(valida({ ...r, pratiche: r.condivise }).map(p => ({ ...p, condivisa: condivise.get(p.id) })), true);
+    // Le ditte inserite dagli altri, ognuna con il nome di chi l'ha scritta.
+    if (r.ditte) {
+      const ditte = new Map(r.ditte.filter(p => { const qui = pratiche.get(p.id); return !qui || qui.altrui; }).map(p => [p.id, p]));
+      for (const p of [...pratiche.values()]) if (p.altrui && !ditte.has(p.id)) await lascia(p.id);
+      await unisci(valida({ ...r, pratiche: [...ditte.values()] }).map(p => ({ ...p, altrui: String(ditte.get(p.id).altrui).slice(0, 200), puo: ditte.get(p.id).puo === true })), true);
+    }
     for (const id of r.accettate) {
       const agg = inviate.find(x => x[0] === id)?.[1], p = pratiche.get(id);
       if (p && agg && p.sinc !== agg) { p.sinc = agg; await scrivi(p); }
