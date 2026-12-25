@@ -55,7 +55,7 @@ export const SEZIONI = [
   { id: 'soggetti', passo: 1, titolo: 'Soggetti', gruppi: SOGGETTI.map(([p, titolo, per]) => ({ titolo, per, campi: [
     tx(p + '_cognome', 'Cognome'), tx(p + '_nome', 'Nome'),
     { k: p + '_tel', l: 'Telefono', t: 'tel' }, { k: p + '_mail', l: 'Mail', t: 'email' },
-    sn(p + '_ci', 'Carta d’identità') ] })) },
+    sn(p + '_ci', 'Carta d’identità'), ...(p === 'tec' ? [] : [tx(p + '_rif', 'Referente della ditta')]) ] })) },
 
   { id: 'bombolone', per: GPL, passo: 1, titolo: 'Bombolone', gruppi: [
     { campi: [
@@ -298,9 +298,10 @@ export const QUALIFICHE = [
   ['Volontari', ['Vigile del fuoco volontario', 'Capo squadra volontario', 'Capo reparto volontario', 'Funzionario tecnico antincendi volontario']],
   ['Qualifiche precedenti', ['Operatore', 'Operatore esperto', 'Assistente', 'Capo reparto', 'Ispettore antincendi esperto', 'Ispettore antincendi coordinatore', 'Vice direttore']],
 ];
-// Contatti: ditte e persone fisiche della propria rubrica.
+// Contatti: ditte, comuni a tutti gli utenti, e persone fisiche, di chi le scrive.
+// Una sede locale è una ditta con `sede`, il suo nome, e `ufficiale`, l'id della ditta a cui è collegata.
 export const DOCUMENTI_CONTATTO = ['Carta d’identità', 'Tessera di riconoscimento', 'Altro documento'];
-export const nomeContatto = d => d.genere === 'persona' ? [d.cognome, d.nome].filter(Boolean).join(' ') : d.nome || '';
+export const nomeContatto = d => d.genere === 'persona' ? [d.cognome, d.nome].filter(Boolean).join(' ') : [d.nome, d.sede].filter(Boolean).join(', ');
 // ID breve della pratica, da leggere e da mettere nel QR: 8 caratteri senza I, L, O e U. Si ricava dall'identificativo casuale
 // della pratica, quindi ce l'hanno tutte, non cambia mai e non dice nulla sul contenuto.
 const SIMBOLI = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -322,8 +323,14 @@ export function sito(v) {
 }
 export function pulisciContatto(d) {
   const t = (k, n = 200) => typeof d?.[k] === 'string' ? d[k].slice(0, n) : '', persona = d?.genere === 'persona', out = { genere: persona ? 'persona' : 'ditta' };
-  for (const k of persona ? ['cognome', 'nome', 'ruolo'] : ['nome', 'referente']) out[k] = t(k);
+  for (const k of persona ? ['cognome', 'nome', 'ruolo'] : ['nome', 'sede']) out[k] = t(k);
   if (!persona && /^\d{11}$/.test(d?.piva)) out.piva = d.piva;
+  if (!persona) {
+    if (/^[\w-]{8,64}$/.test(d?.ufficiale || '')) out.ufficiale = d.ufficiale;
+    // Prima c'era un solo nome di riferimento, senza recapiti.
+    const l = Array.isArray(d?.referenti) ? d.referenti : d?.referente ? [{ nome: d.referente }] : [], r = (x, k) => typeof x?.[k] === 'string' ? x[k].trim().slice(0, 200) : '';
+    out.referenti = l.map(x => Object.fromEntries(['nome', 'ruolo', 'tel', 'mail'].map(k => [k, k === 'mail' && !EMAIL.test(r(x, k)) ? '' : r(x, k)]).filter(([, v]) => v))).filter(x => x.nome).slice(0, 12);
+  }
   for (const k of ['tel', 'indirizzo']) out[k] = t(k);
   for (const k of ['mail', 'pec']) if (EMAIL.test(t(k))) out[k] = t(k);
   out.web = d?.web ? sito(t('web', 300)) : '';

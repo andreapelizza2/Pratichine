@@ -50,7 +50,7 @@ Il verbale lo invia lo script quando si preme "Invia per email". È una mail aut
 
 ## Contatti
 
-Ditte e persone fisiche, scheda **Contatti** del foglio. Ognuno vede solo i propri, e lo controlla lo script. I dati di una ditta si cercano per nome (elenchi aperti di Overture Maps, registro mondiale GLEIF, OpenStreetMap) o per partita IVA nell'archivio europeo VIES.
+Ditte e persone fisiche, scheda **Contatti** del foglio. Le ditte, con sedi locali e referenti, le vedono tutti gli utenti abilitati e le modifica solo chi le ha inserite o il proprietario. Persone fisiche, note e documenti li vede solo chi li ha scritti. Lo controlla lo script. I dati di una ditta si cercano per nome (elenchi aperti di Overture Maps, registro mondiale GLEIF, OpenStreetMap) o per partita IVA nell'archivio europeo VIES.
 
 I documenti allegati (carta d'identità, tessera) si cifrano sul dispositivo. Nella scheda nascosta **Allegati** c'è solo il testo cifrato; la chiave sta nelle proprietà dello script, quindi chi apre il foglio non li legge. Eliminando il documento o il contatto si cancella anche la chiave, e non si leggono più nemmeno dalla cronologia. Chi può modificare lo script potrebbe risalire alle chiavi.
 

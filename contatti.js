@@ -1,12 +1,16 @@
-// Rubrica personale: ditte e persone fisiche, con i documenti allegati. Ognuno vede solo la sua.
+// Rubrica: le ditte sono comuni a tutti gli utenti, con sedi locali e referenti. Persone fisiche, note e documenti li vede solo chi li scrive.
 import * as st from './store.js';
 import * as fg from './foglio.js';
 import { EMAIL, DOCUMENTI_CONTATTO, nomeContatto, sito } from './schema.js';
 
 const norm = s => (s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
-const perNome = (a, b) => nomeContatto(a.d).localeCompare(nomeContatto(b.d), 'it');
+const perNome = (a, b) => nomeDi(a).localeCompare(nomeDi(b), 'it');
+// Una sede locale porta il nome della ditta ufficiale, anche se poi cambia. Se la ditta non c'è più resta quello salvato.
+const ufficialeDi = c => { const u = c.d.ufficiale && st.pratiche.get(c.d.ufficiale); return u && !u.eliminata && u.d.genere === 'ditta' ? u : null; };
+export const nomeDi = c => { const u = ufficialeDi(c); return nomeContatto(u ? { ...c.d, nome: u.d.nome } : c.d); };
+export const sediDi = id => st.contatti().filter(c => c.d.ufficiale === id).sort(perNome);
 const CAMPI = {
-  ditta: [['nome', 'Ragione sociale', { w: 4 }], ['piva', 'Partita IVA', { inputmode: 'numeric', maxlength: 20, w: 2 }], ['referente', 'Persona di riferimento', { w: 2 }]],
+  ditta: [['nome', 'Ragione sociale', { w: 4 }], ['piva', 'Partita IVA', { inputmode: 'numeric', maxlength: 20, w: 2 }]],
   persona: [['cognome', 'Cognome', { w: 2 }], ['nome', 'Nome', { w: 2 }], ['ruolo', 'Ruolo', { w: 4, list: 'k-ruoli', placeholder: 'Tecnico delegato, proprietario…' }]],
 };
 const RECAPITI = [['tel', 'Telefono', { type: 'tel', w: 2 }], ['mail', 'Mail', { type: 'email', w: 2 }], ['pec', 'PEC', { type: 'email', w: 2 }], ['web', 'Sito web', { w: 2, inputmode: 'url', placeholder: 'www.esempio.it' }], ['indirizzo', 'Indirizzo', { w: 4 }]];
@@ -21,9 +25,9 @@ export function pivaValida(p) {
 export function cerca(q, genere) {
   const parole = norm(q).split(/\s+/).filter(Boolean);
   return st.contatti().filter(c => !genere || c.d.genere === genere)
-    .filter(c => { const t = norm([nomeContatto(c.d), c.d.piva, c.d.ruolo, c.d.referente, c.d.tel, c.d.mail, c.d.pec, c.d.web, c.d.indirizzo, c.d.note].join(' ')); return parole.every(p => t.includes(p)); }).sort(perNome);
+    .filter(c => { const t = norm([nomeDi(c), c.d.piva, c.d.ruolo, ...(c.d.referenti || []).flatMap(r => [r.nome, r.tel, r.mail]), c.d.tel, c.d.mail, c.d.pec, c.d.web, c.d.indirizzo, c.d.note].join(' ')); return parole.every(p => t.includes(p)); }).sort(perNome);
 }
-export const trovato = nome => st.contatti().find(c => norm(nomeContatto(c.d)) === norm(nome));
+export const trovato = nome => st.contatti().find(c => norm(nomeDi(c)) === norm(nome));
 
 /* ---------- documenti ---------- */
 const MASSIMO = 1.5e6;
@@ -67,19 +71,34 @@ async function apri(id) {
 export function modifica(s, contatto, iniziale, poi) {
   const { h, bott, avviso, chiedi, dialogo: dlg, cambiato, scarica } = s;
   let c = contatto || st.nuovoContatto({ genere: 'ditta', ...iniziale }), esiste = !!contatto;
+  // Una ditta inserita da un altro: il proprietario la corregge, gli altri la leggono e possono aggiungere una sede locale.
+  const altrui = !!c.altrui, leggere = altrui && !c.puo;
   const ditta = c.d.genere === 'ditta', $ = id => document.getElementById(id);
   const riapri = () => modifica(s, st.pratiche.get(c.id), null, poi);
   const errore = h('p', { class: 'manca', role: 'alert' });
   const casella = ([k, l, { w, ...a }]) => h('div', { class: 'campo w' + w }, h('label', { for: 'k-' + k }, l), h('input', { id: 'k-' + k, value: c.d[k] || '', autocomplete: 'off', maxlength: 200, ...a }));
   const campi = [...CAMPI[c.d.genere], ...RECAPITI];
   const leggi = () => {
-    const v = Object.fromEntries([...campi.map(([k]) => k), 'note'].map(k => [k, $('k-' + k).value.trim()]));
+    const v = Object.fromEntries([...campi.map(([k]) => k), 'note', 'ufficiale', 'sede'].filter(k => $('k-' + k)).map(k => [k, $('k-' + k).value.trim()]));
+    if (ditta && !v.ufficiale) v.sede = '';
     if (v.piva) v.piva = v.piva.replace(/^IT/i, '').replace(/\s/g, '');
     const chi = ditta ? 'nome' : 'cognome', ko = (k, t) => { errore.textContent = t; $('k-' + k).focus(); return null; };
     if (!v[chi]) return ko(chi, ditta ? 'Scrivi la ragione sociale.' : 'Scrivi il cognome.');
+    if (v.ufficiale && !v.sede) return ko('sede', 'Scrivi il nome della sede locale, per esempio la città.');
     if (v.piva && !pivaValida(v.piva)) return ko('piva', 'La partita IVA non è corretta: controlla le 11 cifre.');
     for (const k of ['mail', 'pec']) if (v[k] && !EMAIL.test(v[k])) return ko(k, 'Questo indirizzo email non è valido.');
     if (v.web && !sito(v.web)) return ko('web', 'Questo indirizzo web non è valido.');
+    if (ditta) {
+      v.referenti = [...document.querySelectorAll('.referente')].map(r => Object.fromEntries([...r.querySelectorAll('input')].map(i => [i.dataset.r, i.value.trim()]))).filter(r => Object.values(r).some(Boolean));
+      if (v.referenti.some(r => !r.nome)) { errore.textContent = 'Scrivi il nome del referente.'; return null; }
+      if (v.referenti.some(r => r.mail && !EMAIL.test(r.mail))) { errore.textContent = 'La mail di un referente non è valida.'; return null; }
+      // La stessa ditta non si inserisce due volte, anche se l'ha scritta un altro.
+      const gia = !esiste && !v.ufficiale && v.piva && st.contatti().find(x => x.d.genere === 'ditta' && !x.d.ufficiale && x.d.piva === v.piva);
+      if (gia) {
+        errore.replaceChildren(`${nomeDi(gia)} è già in rubrica con questa partita IVA. `, h('span', { class: 'azioni' }, bott('Apri quella', () => modifica(s, gia, null, poi)), bott('Aggiungi una sede locale', () => modifica(s, null, { ufficiale: gia.id }, poi))));
+        return null;
+      }
+    }
     errore.textContent = '';
     return v;
   };
@@ -95,8 +114,8 @@ export function modifica(s, contatto, iniziale, poi) {
   // Scelta un'altra ditta, i dati messi da una ricerca precedente non devono restare mescolati ai nuovi.
   let messi = {};
   const metti = r => {
-    for (const [k, v] of Object.entries(messi)) if ($('k-' + k).value === v) $('k-' + k).value = '';
-    messi = Object.fromEntries(Object.entries(r).filter(([k, v]) => v && $('k-' + k)));
+    for (const [k, v] of Object.entries(messi)) if ($('k-' + k).value === v && !$('k-' + k).disabled) $('k-' + k).value = '';
+    messi = Object.fromEntries(Object.entries(r).filter(([k, v]) => v && $('k-' + k) && !$('k-' + k).disabled));
     for (const [k, v] of Object.entries(messi)) $('k-' + k).value = v;
   };
 
@@ -133,6 +152,38 @@ export function modifica(s, contatto, iniziale, poi) {
       metti({ piva: p, nome: r.nome, indirizzo: r.indirizzo.replace(/\s*\n\s*/g, ', ').replace(/\s+/g, ' ') });
       esiti.replaceChildren(r.nome ? 'Dati presi dall’archivio europeo delle partite IVA (VIES): controllali prima di salvare.' : 'La partita IVA è attiva, ma l’archivio non dà il nome.');
     });
+  };
+
+  /* ditta ufficiale, sedi locali e referenti */
+  const sede = () => {
+    const mie = esiste ? sediDi(c.id) : [], u = ufficialeDi(c);
+    const altre = st.contatti().filter(x => x.d.genere === 'ditta' && !x.d.ufficiale && x.id !== c.id).sort(perNome);
+    const nomeSede = h('div', { class: 'campo w2' }, h('label', { for: 'k-sede' }, 'Nome della sede locale'), h('input', { id: 'k-sede', value: c.d.sede || '', autocomplete: 'off', maxlength: 100, placeholder: 'Città o filiale' }));
+    const scelta = h('select', { id: 'k-ufficiale', onchange: () => collega() }, h('option', { value: '' }, 'No, è la ditta ufficiale'), altre.map(x => h('option', { value: x.id }, nomeDi(x))),
+      c.d.ufficiale && !altre.some(x => x.id === c.d.ufficiale) && h('option', { value: c.d.ufficiale }, c.d.nome || 'Ditta non più in rubrica'));
+    scelta.value = c.d.ufficiale || '';
+    // Nome e partita IVA di una sede locale sono quelli della ditta ufficiale.
+    const collega = () => {
+      const x = altre.find(y => y.id === scelta.value);
+      nomeSede.hidden = !scelta.value;
+      for (const k of ['nome', 'piva']) { const e = $('k-' + k); if (x) e.value = x.d[k] || ''; e.disabled = leggere || !!scelta.value; }
+    };
+    return { collega, el: h('fieldset', { class: 'sedi' }, h('legend', null, 'Sede'),
+      !mie.length && h('div', { class: 'griglia' }, h('div', { class: 'campo w2' }, h('label', { for: 'k-ufficiale' }, 'È una sede locale di un’altra ditta?'), scelta), nomeSede),
+      mie.length > 0 && h('ul', null, mie.map(x => h('li', null, h('span', null, h('b', null, x.d.sede || nomeDi(x)), h('span', { class: 'muto' }, [x.d.indirizzo, x.d.tel].filter(Boolean).join(' · '))),
+        h('span', { class: 'azioni' }, bott('Apri', async () => { if (leggere || await registra()) modifica(s, x, null, poi); }, 'sempre'), poi && bott('Usa', () => { dlg.close(); poi(x); }, 'sempre'))))),
+      u ? bott('Apri la ditta ufficiale', async () => { if (leggere || await registra()) modifica(s, u, null, poi); }, 'sempre')
+        : bott('Aggiungi una sede locale', async () => { if (leggere || await registra()) c.d.ufficiale ? avviso('Questa è già una sede locale.') : modifica(s, null, { ufficiale: c.id }, poi); }, 'sempre')) };
+  };
+  const referenti = () => {
+    const riga = (r = {}) => {
+      const e = h('div', { class: 'referente griglia' }, [['nome', 'Nome e cognome'], ['ruolo', 'Ruolo'], ['tel', 'Telefono', 'tel'], ['mail', 'Mail', 'email']].map(([k, l, type = 'text']) =>
+        h('div', { class: 'campo w2' }, h('label', null, l, h('input', { 'data-r': k, type, value: r[k] || '', autocomplete: 'off', maxlength: 200 })))), h('div', { class: 'w4' }, bott('Togli questo referente', () => e.remove(), 'via')));
+      return e;
+    };
+    const box = h('div', null, (c.d.referenti || []).map(riga));
+    return h('fieldset', { class: 'referenti' }, h('legend', null, 'Referenti'), box, (!leggere || !c.d.referenti?.length) && (leggere ? h('p', { class: 'muto' }, 'Nessun referente indicato.')
+      : bott('+ Aggiungi referente', () => { if (box.children.length >= 12) return avviso('Al massimo 12 referenti.'); const r = riga(); box.append(r); r.querySelector('input').focus(); })));
   };
 
   /* documenti allegati */
@@ -185,21 +236,26 @@ export function modifica(s, contatto, iniziale, poi) {
       l.length < 6 && h('div', { class: 'conbott' }, tipo, allega, file), nota);
   };
   dlg.onclose = null;
+  const parteSede = ditta && sede();
   dlg.replaceChildren(h('form', { novalidate: true, onsubmit: async e => {
     e.preventDefault();
     if (!await registra()) return;
     dlg.close(); avviso('Contatto salvato.'); poi?.(c);
   } }, h('h2', null, (esiste ? '' : ditta ? 'Nuova ' : 'Nuova ') + (ditta ? esiste ? 'Ditta' : 'ditta' : esiste ? 'Persona' : 'persona')),
+    altrui && h('p', null, 'Inserita da ' + c.altrui + '. ', leggere ? 'La può modificare chi l’ha inserita, o il responsabile. Tu puoi usarla e aggiungere una sede locale.' : 'Le modifiche valgono per tutti.') || '',
     h('div', { class: 'griglia' }, campi.slice(0, ditta ? 2 : 3).map(casella),
-      ditta && h('div', { class: 'campo w4 cercaditta' }, h('div', { class: 'azioni' }, bott('Cerca il nome su internet', e => perNomeDitta(e.currentTarget)), bott('Compila dalla partita IVA', perPiva)), esiti),
+      ditta && !leggere && h('div', { class: 'campo w4 cercaditta' }, h('div', { class: 'azioni' }, bott('Cerca il nome su internet', e => perNomeDitta(e.currentTarget)), bott('Compila dalla partita IVA', perPiva)), esiti),
       campi.slice(ditta ? 2 : 3).map(casella), !ditta && h('datalist', { id: 'k-ruoli' }, RUOLI.map(r => h('option', { value: r }))),
-      h('div', { class: 'campo w4' }, h('label', { for: 'k-note' }, 'Note'), h('textarea', { id: 'k-note', maxlength: 2000 }, c.d.note || ''))),
-    documenti(), errore, h('div', { class: 'azioni' }, h('button', { type: 'submit', class: 'primo' }, poi ? 'Salva e usa' : 'Salva'),
-      esiste && bott('Elimina contatto', async () => {
+      !altrui && h('div', { class: 'campo w4' }, h('label', { for: 'k-note' }, ditta ? 'Note (le vedi solo tu)' : 'Note'), h('textarea', { id: 'k-note', maxlength: 2000 }, c.d.note || ''))),
+    ditta && [parteSede.el, referenti()] || '', !altrui && documenti() || '', errore, h('div', { class: 'azioni' }, leggere ? poi && bott('Usa', () => { dlg.close(); poi(c); }, 'primo sempre') : h('button', { type: 'submit', class: 'primo' }, poi ? 'Salva e usa' : 'Salva'),
+      esiste && !leggere && bott('Elimina contatto', async () => {
         const n = (c.d.allegati || []).length;
-        if (!await chiedi('Eliminare il contatto?', `${nomeContatto(c.d)}${n ? (n === 1 ? ' e il suo documento' : ` e i suoi ${n} documenti`) + ' si cancellano per sempre' : ' si cancella dalla tua rubrica'}. Le pratiche non cambiano.`, [['Elimina', 'si', 'via']])) return riapri();
+        if (!await chiedi('Eliminare il contatto?', `${nomeContatto(c.d)}${n ? (n === 1 ? ' e il suo documento' : ` e i suoi ${n} documenti`) + ' si cancellano per sempre' : ditta ? ' si cancella' : ' si cancella dalla tua rubrica'}${ditta ? ', per tutti gli utenti' : ''}${altrui ? ', con gli eventuali documenti di chi l’ha inserita' : ''}. Le pratiche non cambiano.`, [['Elimina', 'si', 'via']])) return riapri();
         await st.scrivi(st.tocca({ ...(st.pratiche.get(c.id) || c), eliminata: true, d: {} })); cambiato();
         avviso('Contatto eliminato.');
-      }, 'via'), bott('Annulla', () => dlg.close()))));
+      }, 'via'), bott(leggere ? 'Chiudi' : 'Annulla', () => dlg.close(), 'sempre'))));
+  parteSede && parteSede.collega();
+  if (leggere) for (const e of dlg.querySelectorAll('input, select, textarea, button:not(.sempre)')) e.disabled = true;
   if (!dlg.open) dlg.showModal();
+  if (leggere) dlg.scrollTop = 0;
 }
