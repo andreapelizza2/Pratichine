@@ -1,4 +1,4 @@
-import { SOGGETTI, CAMPI, sezioniDi, documentiDi, impiantoDi, difformita, GPL, CT, testo, intestazione, richieste, avviso as quando, nome as nomeDi, luogo as luogoDi, SUGGERITI, MAX_AVVISO, COMANDI, QUALIFICHE,
+import { SOGGETTI, CAMPI, sezioniDi, documentiDi, impiantoDi, difformita, GPL, CT, testo, intestazione, richieste, avviso as quando, nome as nomeDi, codice, codiceLetto, luogo as luogoDi, SUGGERITI, MAX_AVVISO, COMANDI, QUALIFICHE,
   PASSI, LIMITE, PREAVVISO, CESTINO, CESTINO_AVVISO, piuGiorni, semaforo, scadenza, esitoNota, inRevisione, EMAIL, nomeContatto, DOCUMENTI_CONTATTO, sito } from './schema.js';
 import { AVVISI_EMAIL, NUOVO_INDIRIZZO } from './config.js';
 import * as st from './store.js';
@@ -326,7 +326,7 @@ function filtrate() {
   return (archivio() ? concluse() : inCorsoOra())
     .filter(p => !filtro.stato || semaforo(p.d).nome === filtro.stato)
     .filter(p => !filtro.tipo || p.d.tipo?.includes(filtro.tipo) || impiantoDi(p.d) === filtro.tipo)
-    .filter(p => { const t = norm(CAMPI.map(c => c.t === 'sn' ? '' : testo(c, p.d[c.k])).join(' ')); return parole.every(w => t.includes(w)); })
+    .filter(p => { const t = norm(CAMPI.map(c => c.t === 'sn' ? '' : testo(c, p.d[c.k])).join(' ')); return parole.every(w => t.includes(w)) || (/\d/.test(filtro.q) && codice(p.id).replace('-', '') === codiceLetto(filtro.q)); })
     .sort((a, b) => filtro.ordine === 'mancanti' ? mancanti(b).length - mancanti(a).length || b.agg - a.agg : b.agg - a.agg);
 }
 function prossima(p) {
@@ -440,6 +440,22 @@ function voci(l, conPratica = true) {
   }));
 }
 
+// Ora scelta da due elenchi, con i minuti di quarto in quarto. Un orario salvato prima con altri minuti resta com'è. Il valore sta nel campo nascosto.
+function sceltaOra(id, v, senza) {
+  const campo = h('input', { type: 'hidden', id }), due = n => String(n).padStart(2, '0'), quarti = ['00', '15', '30', '45'];
+  const ore = h('select', { id: id + '-h' }, h('option', { value: '' }, senza), Array.from({ length: 24 }, (_, i) => h('option', { value: due(i) }, String(i))));
+  const minuti = h('select', { id: id + '-m', 'aria-label': 'Minuti' });
+  const leggi = () => { campo.value = ore.value && ore.value + ':' + (minuti.value || '00'); minuti.disabled = !ore.value; };
+  const metti = x => {
+    const [o = '', m = '00'] = x ? x.split(':') : [];
+    minuti.replaceChildren(...[...new Set([...quarti, m])].sort().map(q => h('option', { value: q }, q)));
+    ore.value = o; minuti.value = m; leggi();
+  };
+  const e = h('div', { class: 'ora' }, ore, h('span', { 'aria-hidden': 'true' }, ':'), minuti, campo);
+  e.addEventListener('change', leggi);
+  metti(v);
+  return { e, metti, leggi: () => campo.value };
+}
 // Finestra per aggiungere o modificare un impegno.
 function impegno(i, iniziale = {}) {
   const dlg = $('dialogo'), nuovo = !i;
@@ -470,7 +486,7 @@ function impegno(i, iniziale = {}) {
   dlg.replaceChildren(h('form', { novalidate: true, onsubmit: e => { e.preventDefault(); salva(); } }, h('h2', null, nuovo ? 'Nuovo impegno' : 'Impegno'),
     h('div', { class: 'griglia' },
       casella('i-cosa', 'Cosa', { value: d.cosa, list: 'i-idee', maxlength: 200, placeholder: 'Visita, controllo, scadenza…' }), h('datalist', { id: 'i-idee' }, SUGGERITI.map(x => h('option', { value: x }))),
-      casella('i-data', 'Giorno', { type: 'date', value: d.data }, 'w2'), casella('i-ora', 'Ora (vuota: 9:00)', { type: 'time', value: d.ora }, 'w2'),
+      casella('i-data', 'Giorno', { type: 'date', value: d.data }, 'w2'), h('div', { class: 'campo w2' }, h('label', { for: 'i-ora-h' }, 'Ora'), sceltaOra('i-ora', nuovo ? d.ora || '09:00' : d.ora, 'Senza ora').e),
       h('div', { class: 'campo w4' }, h('label', { for: 'i-pratica' }, 'Pratica'), h('select', { id: 'i-pratica' }, h('option', { value: '' }, 'Nessuna, impegno libero'),
         pr.map(p => h('option', { value: p.id, selected: p.id === d.pratica }, titolo(p))))),
       casella('i-luogo', 'Luogo (vuoto: quello della pratica)', { value: d.luogo, maxlength: 300 }),
@@ -535,29 +551,33 @@ function rigaTurno() {
     h('a', { href: '#area' }, turno ? 'Cambia nel profilo' : 'Vai al profilo'));
 }
 function disegnaCalendario() {
-  const g = oggi(), ev = tuttiImpegni();
-  mese ??= g.slice(0, 7);
-  const [a, m] = mese.split('-').map(Number), primo = (new Date(a, m - 1, 1).getDay() + 6) % 7, quanti = new Date(a, m, 0).getDate();
-  const sposta = n => () => { mese = iso(a, m - 1 + n, 1).slice(0, 7); giorno = null; disegnaCalendario(); };
-  const celle = Array.from({ length: Math.ceil((primo + quanti) / 7) * 7 }, (_, i) => {
-    const n = i - primo + 1;
-    if (n < 1 || n > quanti) return h('span');
-    const d = iso(a, m - 1, n), s = turnoDi(d), qui = ev.filter(e => e.d.data === d);
-    return h('button', { type: 'button', 'data-g': d, class: [d === g && 'oggi', s && (s.salto ? 'salto' : s.fascia)].filter(Boolean).join(' ') || null, 'aria-pressed': String(giorno === d),
-      'aria-label': aParole(d, { day: 'numeric', month: 'long' }) + (s ? ', ' + descriviTurno(s) : '') + (qui.length ? ', ' + qui.map(e => e.d.cosa).join(', ') : ''),
-      onclick: () => { giorno = giorno === d ? null : d; disegnaCalendario(); document.querySelector(`[data-g="${d}"]`)?.focus(); } },
-      h('b', null, String(n)), s && h('span', { class: 'serv' }, nomeTurno(s)), qui.slice(0, 2).map(e => h('span', { class: 'ev' + (e.d.fatto ? '' : daChiudere(e) ? ' tardi' : ' attivo') }, (e.d.ora ? e.d.ora + ' ' : '') + e.d.cosa)), qui.length > 2 && h('span', { class: 'ev' }, '+' + (qui.length - 2)));
-  });
+  const ev = tuttiImpegni();
+  mese ??= oggi().slice(0, 7);
   const lista = giorno ? ev.filter(e => e.d.data === giorno) : ev.filter(e => !e.d.fatto);
-  vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Area personale'), parti('calendario'), rigaTurno(), h('div', { class: 'mese' },
-    bott('Mese prima', sposta(-1)), h('h2', null, aParole(mese + '-01', { month: 'long', year: 'numeric' })), bott('Mese dopo', sposta(1))),
-    h('div', { class: 'giorni' }, ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'].map(x => h('span', { class: 'muto' }, x)), celle),
+  vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Area personale'), parti('calendario'), rigaTurno(),
+    grigliaMese(mese, giorno, m => { mese = m; giorno = null; disegnaCalendario(); }, d => { giorno = giorno === d ? null : d; disegnaCalendario(); vista.querySelector(`[data-g="${d}"]`)?.focus(); }),
     h('h2', null, giorno ? aParole(giorno, { weekday: 'long', day: 'numeric', month: 'long' }) : 'Impegni'),
     giorno && st.profilo().turno && h('p', null, descriviTurno(turnoDi(giorno))) || '',
     giorno ? giroDel(giorno) : giriInProgramma(),
     lista.length ? voci(lista) : h('p', { class: 'vuoto' }, giorno ? 'Niente in programma.' : 'Niente in programma. Puoi aggiungere visite, scadenze e promemoria per qualsiasi giorno, anche senza una pratica.'),
     h('div', { class: 'azioni' }, bott(giorno ? 'Nuovo impegno in questo giorno' : 'Nuovo impegno', () => impegno(null, giorno ? { data: giorno } : {}), 'primo')),
     h('p', { class: 'muto' }, notifiche())));
+}
+// Un mese con i turni di chi ha fatto l'accesso e gli impegni, per il calendario e per scegliere il giorno del sopralluogo.
+function grigliaMese(mese, scelto, vaiA, premi, dal) {
+  const g = oggi(), ev = tuttiImpegni(), [a, m] = mese.split('-').map(Number), primo = (new Date(a, m - 1, 1).getDay() + 6) % 7, quanti = new Date(a, m, 0).getDate();
+  const sposta = n => () => vaiA(iso(a, m - 1 + n, 1).slice(0, 7));
+  const celle = Array.from({ length: Math.ceil((primo + quanti) / 7) * 7 }, (_, i) => {
+    const n = i - primo + 1;
+    if (n < 1 || n > quanti) return h('span');
+    const d = iso(a, m - 1, n), s = turnoDi(d), qui = ev.filter(e => e.d.data === d);
+    return h('button', { type: 'button', 'data-g': d, class: [d === g && 'oggi', s && (s.salto ? 'salto' : s.fascia)].filter(Boolean).join(' ') || null, 'aria-pressed': String(scelto === d), disabled: !!dal && d < dal,
+      'aria-label': aParole(d, { day: 'numeric', month: 'long' }) + (s ? ', ' + descriviTurno(s) : '') + (qui.length ? ', ' + qui.map(e => e.d.cosa).join(', ') : ''),
+      onclick: () => premi(d) },
+      h('b', null, String(n)), s && h('span', { class: 'serv' }, nomeTurno(s)), qui.slice(0, 2).map(e => h('span', { class: 'ev' + (e.d.fatto ? '' : daChiudere(e) ? ' tardi' : ' attivo') }, (e.d.ora ? e.d.ora + ' ' : '') + e.d.cosa)), qui.length > 2 && h('span', { class: 'ev' }, '+' + (qui.length - 2)));
+  });
+  return h('div', { class: 'mensile' }, h('div', { class: 'mese' }, bott('Mese prima', sposta(-1)), h('h2', null, aParole(mese + '-01', { month: 'long', year: 'numeric' })), bott('Mese dopo', sposta(1))),
+    h('div', { class: 'giorni' }, ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'].map(x => h('span', { class: 'muto' }, x)), celle));
 }
 
 /* ---------- sopralluoghi e giro del giorno ---------- */
@@ -571,7 +591,7 @@ const dataBreve = v => aParole(v, { weekday: 'short', day: 'numeric', month: 'lo
 const quante = n => n === 1 ? '1 sopralluogo' : n + ' sopralluoghi';
 const tempo = min => { const o = Math.floor(min / 60), m = Math.round(min % 60); return [o && (o === 1 ? '1 ora' : o + ' ore'), m && m + ' min'].filter(Boolean).join(' e ') || '0 min'; };
 
-// Riga in cima alla pratica: la data concordata, o il pulsante per sceglierla.
+// Alla fine del passo 1: la data concordata, o il pulsante per sceglierla.
 function rigaProgramma() {
   const p = aperta, v = visitaDi(p);
   return h('p', { id: 'programma', hidden: bloccata(p.d) || !!p.d.v_esito }, v ? [h('span', null, 'Sopralluogo: ', h('b', null, dataBreve(v.d.data) + (v.d.ora ? ', ' + v.d.ora : ''))), bott('Cambia', () => programma(p)),
@@ -584,38 +604,61 @@ function visitaFatta() {
   if (!aperta.d.v_data) { modifica('v_data', v && v.d.data <= oggi() ? v.d.data : oggi()); if ($('c-v_data')) $('c-v_data').value = aperta.d.v_data; }
   if (v && v.d.data <= oggi()) scriviImpegno({ ...v, d: { ...v.d, fatto: true } });
 }
+const VICINO = 30000; // metri
 async function programma(p) {
   await salvaOra();
   if (!st.pratiche.has(p.id)) await st.scrivi(st.tocca(p));
   const dlg = $('dialogo'), v = visitaDi(p), qui = puntoDi(p), casa = sede();
-  const data = h('input', { id: 'v-data', type: 'date', min: oggi(), value: v?.d.data || '', oninput: () => controlla() }), ora = h('input', { id: 'v-ora', type: 'time', value: v?.d.ora || '' });
+  const data = { value: v?.d.data || '' }, cal = h('div', { id: 'v-cal' }), ora = sceltaOra('v-ora', v ? v.d.ora : '09:00', 'Da concordare'), vicini = h('div', { id: 'v-vicini' });
+  let mia = !!v; // l'ora scelta a mano non si tocca più
+  ora.e.addEventListener('change', () => { mia = true; });
   const nota = h('p', { id: 'v-nota', role: 'status' }), consigli = h('div', { id: 'v-consigli' }), errore = h('p', { class: 'manca', role: 'alert' });
+  let mostrato = (data.value || oggi()).slice(0, 7);
+  const calendario = () => cal.replaceChildren(grigliaMese(mostrato, data.value, m => { mostrato = m; calendario(); }, d => { scegli(d); cal.querySelector(`[data-g="${d}"]`)?.focus(); }, oggi()));
+  const scegli = d => {
+    data.value = d; mostrato = d.slice(0, 7);
+    // Si propone un'ora intera: le 9, oppure la prima dopo i sopralluoghi già fissati quel giorno.
+    if (!mia) ora.metti(String(Math.min(18, Math.max(9, ...visiteDel(d, p.id).filter(i => i.d.ora).map(i => Math.ceil((Number(i.d.ora.slice(0, 2)) * 60 + Number(i.d.ora.slice(3)) + DURATA) / 60))))).padStart(2, '0') + ':00');
+    calendario(); controlla(); mostraVicini();
+  };
+  // Le pratiche entro 30 km in linea d'aria, o nello stesso comune se manca il punto: prima quelle con una data, da accorpare.
+  const mostraVicini = () => {
+    const l = inCorsoOra().filter(x => x.id !== p.id).map(x => {
+      const i = visitaDi(x), b = puntoDi(x), m = qui && b ? metri(qui, b) : p.d.comune && x.d.comune === p.d.comune ? 0 : Infinity;
+      return { x, i: i && i.d.data >= oggi() ? i : null, m, nota: qui && b ? 'a ' + distanza(m) : 'stesso comune', senza: daProgrammare(x) };
+    }).filter(t => t.m <= VICINO && (t.i || t.senza)).sort((a, b) => a.m - b.m);
+    const riga = t => h('li', null, h('div', null, h('b', null, nome(t.x) || titolo(t.x)), h('span', null, `${luogo(t.x) || 'Indirizzo da indicare'}, ${t.nota}`), h('span', { class: t.i ? 'quando' : 'muto' }, t.i ? dataBreve(t.i.d.data) + (t.i.d.ora ? ', ' + t.i.d.ora : '') : 'Ancora senza data')),
+      t.i && (t.i.d.data === data.value ? h('span', { class: 'a-posto' }, 'Stesso giorno') : bott('Stesso giorno', () => scegli(t.i.d.data))));
+    const con = l.filter(t => t.i).slice(0, 3), senza = l.filter(t => t.senza).slice(0, 3);
+    vicini.replaceChildren(...(con.length || senza.length ? [h('h3', null, 'Sopralluoghi vicini'), h('ul', { class: 'vicini' }, [...con, ...senza].map(riga)), h('p', { class: 'muto' }, 'Distanze in linea d’aria, fino a 30 km.')] : []));
+  };
   const controlla = () => {
     errore.textContent = '';
-    if (!data.value) return nota.replaceChildren();
+    if (!data.value) return nota.replaceChildren('Tocca il giorno del sopralluogo.');
     const l = visiteDel(data.value, p.id), n = l.length + 1, t = turnoDi(data.value);
-    nota.replaceChildren(...[st.profilo().turno && descriviTurno(t) + '. ', l.length ? `Quel giorno ${l.length === 1 ? 'c’è' : 'ci sono'} già ${quante(l.length)}. ` : 'Nessun altro sopralluogo quel giorno. ',
+    nota.replaceChildren(...[h('b', null, dataBreve(data.value) + '. '), st.profilo().turno && descriviTurno(t) + '. ', l.length ? `Quel giorno ${l.length === 1 ? 'c’è' : 'ci sono'} già ${quante(l.length)}. ` : 'Nessun altro sopralluogo quel giorno. ',
       n > MASSIMO && h('b', { class: 'manca' }, `Con questo sono ${n}: più di ${MASSIMO} in una mattina difficilmente ci stanno.`)].filter(Boolean));
   };
   const salva = async () => {
-    if (!data.value) { errore.textContent = 'Scegli il giorno.'; return data.focus(); }
-    if (data.value < oggi()) { errore.textContent = 'Il giorno è già passato.'; return data.focus(); }
+    if (!data.value) { errore.textContent = 'Scegli il giorno.'; return; }
+    if (data.value < oggi()) { errore.textContent = 'Il giorno è già passato.'; return; }
     dlg.close();
-    await scriviImpegno(v ? { ...v, d: { ...v.d, data: data.value, ora: ora.value, ordine: v.d.data === data.value ? v.d.ordine : undefined } } : st.nuovoImpegno({ cosa: 'Sopralluogo', data: data.value, ora: ora.value, pratica: p.id, visita: true, avvisi: [1440] }));
+    await scriviImpegno(v ? { ...v, d: { ...v.d, data: data.value, ora: ora.leggi(), ordine: v.d.data === data.value ? v.d.ordine : undefined } } : st.nuovoImpegno({ cosa: 'Sopralluogo', data: data.value, ora: ora.leggi(), pratica: p.id, visita: true, avvisi: [1440] }));
     dopoProgramma();
     avviso(`Sopralluogo programmato: ${dataBreve(data.value)}.`, ['Vedi il giro', () => { mostraGiorno(data.value); rotta() === 'calendario' ? disegnaCalendario() : location.hash = 'calendario'; }]);
   };
   dlg.onclose = null;
   dlg.replaceChildren(h('form', { novalidate: true, onsubmit: e => { e.preventDefault(); salva(); } }, h('h2', null, 'Programma sopralluogo'), h('p', { class: 'muto' }, [titolo(p), luogo(p)].filter(Boolean).join(', ')),
-    h('div', { class: 'griglia' }, h('div', { class: 'campo w2' }, h('label', { for: 'v-data' }, 'Giorno'), data), h('div', { class: 'campo w2' }, h('label', { for: 'v-ora' }, 'Ora concordata'), ora)), nota, consigli, errore,
+    rigaTurno(), vicini, cal, nota, h('div', { class: 'campo' }, h('label', { for: 'v-ora-h' }, 'Ora'), ora.e), consigli, errore,
     h('div', { class: 'azioni' }, h('button', { type: 'submit', class: 'primo' }, 'Salva'), v && bott('Togli dal programma', async () => { dlg.close(); await togliImpegno(v); dopoProgramma(); }, 'via'), bott('Annulla', () => dlg.close()))));
-  controlla();
+  calendario(); controlla(); mostraVicini();
+  dlg.querySelector('.turno a').addEventListener('click', () => dlg.close());
   dlg.showModal();
   // Giorni che hanno già sopralluoghi vicini.
   const giorni = Map.groupBy(visite().filter(i => i.d.data >= oggi() && i.d.pratica !== p.id), i => i.d.data);
   const mostra = (l, spiega) => consigli.replaceChildren(h('h3', null, 'Giorni consigliati'), h('div', { class: 'giorni-consigliati' }, l.slice(0, 4).map(([g, testoKm]) => {
     const t = giorni.get(g), dove = [...new Set(t.map(i => st.pratiche.get(i.d.pratica).d.comune).filter(Boolean))].join(', ');
-    return h('button', { type: 'button', 'data-g': g, onclick: () => { data.value = g; controlla(); } }, h('b', null, dataBreve(g)), h('span', null, `${quante(t.length)}${dove ? ': ' + dove : ''}`), h('span', { class: t.length >= MASSIMO ? 'manca' : 'muto' }, t.length >= MASSIMO ? 'già pieno' : testoKm));
+    return h('button', { type: 'button', 'data-g': g, onclick: () => scegli(g) }, h('b', null, dataBreve(g)), h('span', null, `${quante(t.length)}${dove ? ': ' + dove : ''}`), h('span', { class: t.length >= MASSIMO ? 'manca' : 'muto' }, t.length >= MASSIMO ? 'già pieno' : testoKm));
   })), h('p', { class: 'muto' }, spiega));
   if (!giorni.size) return consigli.replaceChildren(h('p', { class: 'muto' }, 'Quando avrai altri sopralluoghi in programma, qui trovi i giorni più comodi.'));
   const stessi = [...giorni].filter(([, l]) => l.some(i => p.d.comune && st.pratiche.get(i.d.pratica).d.comune === p.d.comune)).map(([g]) => [g, 'stesso comune']).sort();
@@ -798,6 +841,7 @@ function campo(c) {
       ? h('div', { class: 'condata' }, h('input', { type: 'date', id: id + '_data', 'aria-label': c.l + ', data', value: aperta.d[c.k + '_data'] || '', oninput: e => modifica(c.k + '_data', e.target.value) }), scelte(c, id))
       : scelte(c, id),
     c.k === 's_copritorrino' && h('p', { class: 'sugg', id: 'sugg' }, 'Copritorrino in metallo: occhio agli equipotenziali.'));
+  if (c.voci) return vociUnaAllaVolta(c, id, cls);
   const val = aperta.d[c.k] || '', oninput = e => modifica(c.k, e.target.value.trim());
   const el = c.t === 'area' ? h('textarea', { id, oninput }, val)
     : h('input', { id, oninput, value: val, placeholder: c.ph, autocomplete: 'off', type: c.t === 'num' ? 'text' : c.t, inputmode: c.t === 'num' ? 'decimal' : null });
@@ -806,6 +850,32 @@ function campo(c) {
   return h('div', { class: cls }, h('label', { for: id }, c.l), c.gps ? h('div', { class: 'conbott' }, el,
     !cornice && bott('Usa la mia posizione', () => posizione(el)), !cornice && bott('Scegli sulla mappa', () => scegliPunto(el)), bott('Apri in Google Maps', () => mappa(el.value))) : el,
     c.gps && !cornice && h('div', { id: 'da-punto', class: 'muto', role: 'status', tabindex: -1 }));
+}
+// Elenco scritto una voce alla volta. Nella pratica resta un testo solo, una voce per riga.
+function vociUnaAllaVolta(c, id, cls) {
+  const ul = h('ul', { class: 'voci' });
+  const salva = () => modifica(c.k, [...ul.querySelectorAll('textarea')].map(e => e.value.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n'));
+  const numera = () => [...ul.children].forEach((li, i) => { li.firstChild.setAttribute('aria-label', `Voce ${i + 1}`); li.lastChild.setAttribute('aria-label', `Elimina la voce ${i + 1}`); });
+  const alta = e => { e.style.height = 'auto'; if (e.scrollHeight) e.style.height = e.scrollHeight + 2 + 'px'; };
+  const voce = t => {
+    const e = h('textarea', { rows: 1, oninput: () => { alta(e); salva(); }, onkeydown: k => { if (k.key === 'Enter' && !k.isComposing) { k.preventDefault(); if (e.value.trim()) nuova(li); } } }, t);
+    const li = h('li', null, e, h('button', { type: 'button', class: 'testo', 'data-modifica': true, onclick: () => { li.remove(); numera(); salva(); $(id).focus(); } }, 'Elimina'));
+    return li;
+  };
+  // Si aggiunge in fondo, oppure subito dopo la voce in cui si preme Invio. Una voce ancora vuota si riusa.
+  const nuova = dopo => {
+    const vuota = [...ul.querySelectorAll('textarea')].find(e => !e.value.trim());
+    if (vuota) return vuota.focus();
+    const li = voce('');
+    if (dopo) dopo.after(li); else ul.append(li);
+    numera(); alta(li.firstChild); li.firstChild.focus();
+  };
+  ul.append(...elencoRighe(aperta.d[c.k]).map(voce)); numera();
+  // Alla prima comparsa e quando cambia la larghezza, per esempio ruotando il telefono.
+  let largo = 0;
+  new ResizeObserver(() => { if (ul.clientWidth !== largo) { largo = ul.clientWidth; ul.querySelectorAll('textarea').forEach(alta); } }).observe(ul);
+  return h('div', { class: cls, role: 'group', 'aria-labelledby': id + '-eti' }, h('span', { class: 'eti', id: id + '-eti' }, c.l), ul,
+    h('button', { type: 'button', id, 'data-modifica': true, onclick: () => nuova() }, '+ Aggiungi voce'));
 }
 // Le integrazioni partono da quello che manca: documenti segnati "No" e note rosse non a posto.
 function proponiRichiesta() {
@@ -1025,7 +1095,7 @@ function riassunto() {
   if (!$('riassunto')) return;
   $('titolo').textContent = titolo(aperta);
   $('scadenza')?.contains(document.activeElement) || $('scadenza')?.replaceWith(riquadroScadenza());
-  $('riassunto').replaceChildren(lampada(aperta.d), h('span', { class: 'muto' }, luogo(aperta) || 'Indirizzo da indicare'), h('span', null, documenti(aperta)), h('span', { class: 'muto stato' }, statoTesto()));
+  $('riassunto').replaceChildren(lampada(aperta.d), h('span', { class: 'muto' }, luogo(aperta) || 'Indirizzo da indicare'), h('span', null, documenti(aperta)), h('span', { class: 'muto' }, 'ID ' + codice(aperta.id)), h('span', { class: 'muto stato' }, statoTesto()));
   $('programma')?.replaceWith(rigaProgramma());
   for (const e of document.querySelectorAll('#sezione .contatti')) e.replaceWith(contatti(aperta.d, e.dataset.chi, SOGGETTI.find(x => x[0] === e.dataset.chi)[1]));
   $('limiti')?.replaceWith(limiti());
@@ -1073,7 +1143,7 @@ function apriSezione(id) {
     if (b.dataset.s === id) $('schede').scrollTo({ left: b.offsetLeft - 60 });
   }
   const vai = (t, d) => tutte[i + d] && bott(t + (tutte[i + d].scheda || tutte[i + d].titolo), () => { apriSezione(tutte[i + d].id); scrollTo(0, 0); }, d > 0 ? 'primo' : null);
-  $('sezione').replaceChildren(h('div', { class: 'sezione' }, h('h2', null, s.scheda || s.titolo), id === 'impegni' && h('div', { id: 'impegni' }), id === 'documenti' && h('div', { id: 'chiedere', class: 'evid' }), s.gruppi.map(g => h('fieldset', { class: g.evid ? 'evid' : g.su && 'su-' + g.su },
+  $('sezione').replaceChildren(h('div', { class: 'sezione' }, h('h2', null, s.scheda || s.titolo), id === 'impegni' && [rigaProgramma(), h('h3', null, 'Impegni della pratica'), h('div', { id: 'impegni' })], id === 'documenti' && h('div', { id: 'chiedere', class: 'evid' }), s.gruppi.map(g => h('fieldset', { class: g.evid ? 'evid' : g.su && 'su-' + g.su },
     g.titolo && h('legend', null, g.titolo, id === 'soggetti' && contatti(aperta.d, g.campi[0].k.split('_')[0], g.titolo)), id === 'soggetti' && sceltaContatto(g.campi[0].k.split('_')[0], g.titolo), g.su ? SU[g.su]() : h('div', { class: g.righe ? 'righe' : 'griglia' + (id === 'soggetti' ? ' sog' : '') }, g.campi.map(campo))))),
     h('div', { class: 'passi' }, vai('Indietro: ', -1) || h('a', { class: 'bott', href: aperta.d.conclusa ? '#archivio' : '#elenco' }, 'Torna alle pratiche'), vai('Avanti: ', 1) || h('a', { class: 'bott', href: aperta.d.conclusa ? '#archivio' : '#elenco' }, 'Torna alle pratiche')));
   suggerimento(); riassunto();
@@ -1126,17 +1196,33 @@ function conclusione() {
   if (d.f_firma) return h('div', null, ...firmato(d, 'f'), lista, h('div', { class: 'azioni' }, pdf, archivia));
   if (d.conclusa || !pronta) return h('div', null, !d.conclusa && h('p', null, senzaCommento(d) ? 'Prima di firmare scrivi il commento sull’esito non idoneo.' : 'Il documento conclusivo si firma quando c’è l’esito finale, idoneo o non idoneo.'),
     lista, h('div', { class: 'azioni' }, pdf, archivia));
-  return h('div', null, lista, ...firmabile(d.f_nome, 'Firma il documento', dati => {
+  return h('div', null, lista, ...firmabile('f', 'Firma il documento', dati => {
     for (const [k, v] of Object.entries(dati)) if (k !== 'mail') modifica('f_' + k, v);
     disegnaScheda();
     avviso('Documento firmato.');
   }), h('p', { class: 'muto' }, 'È una firma grafica, non una firma digitale. Dopo la firma la pratica non si modifica più, a meno di togliere la firma.'), h('div', { class: 'azioni' }, pdf, archivia));
 }
 const mioNome = () => { const p = st.profilo(); return [p.nome, p.cognome].filter(Boolean).join(' '); };
+// La firma si mette dopo la visita: il luogo è il comune in cui si trova l'impianto. Vale il punto convalidato sul posto, poi quello
+// della pratica; senza punto resta il comune della pratica. Non tocca quello che si scrive a mano.
+async function luogoImpianto(el, nota) {
+  const d = aperta.d, qui = impiantoDi(d) === GPL && leggiPunto(d.s_pos), punto = qui || leggiPunto(d.coordinate);
+  let scritto = false;
+  el.addEventListener('input', () => { scritto = true; nota.textContent = ''; });
+  if (!punto || cornice) return;
+  let t;
+  try { t = await (await import('./indirizzo.js')).trova(punto); } catch { /* senza rete vale il comune della pratica */ }
+  if (!t?.comune || scritto || !el.isConnected) return;
+  el.value = t.comune;
+  nota.replaceChildren(qui ? 'Luogo preso dalla posizione convalidata del bombolone, puoi correggerlo. Dati ' : 'Luogo preso dal punto della pratica, puoi correggerlo. Dati ', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, '© OpenStreetMap'));
+}
 // Riquadro della firma: passa nome, ruolo, luogo, data e tratti a chi lo usa.
-function firmabile(gia, pulsante, fatto) {
+function firmabile(k, pulsante, fatto) {
+  const d = aperta.d, gia = d[k + '_luogo'], mio = d[k + '_nome'] || mioNome();
   const casella = (id, eti, v) => h('div', { class: 'campo w2' }, h('label', { for: id }, eti), h('input', { id, value: v, maxlength: 200, autocomplete: 'off' }));
-  const tela = lavagna(), errore = h('p', { class: 'manca', role: 'alert' }), prima = st.vive().filter(p => p.d.f_nome).sort((a, b) => b.agg - a.agg)[0]?.d.f_nome;
+  const tela = lavagna(), errore = h('p', { class: 'manca', role: 'alert' });
+  const nota = h('p', { class: 'muto', role: 'status' }), dove = casella('f-luogo', 'Luogo', gia || d.comune || '');
+  if (!gia) luogoImpianto(dove.lastChild, nota);
   const firmaOra = () => {
     const chi = $('f-nome').value.trim(), dove = $('f-luogo').value.trim();
     errore.textContent = !chi ? 'Scrivi nome e cognome.' : !dove ? 'Scrivi il luogo.' : tela.leggi().length < 40 ? 'Firma nel riquadro.' : '';
@@ -1144,7 +1230,8 @@ function firmabile(gia, pulsante, fatto) {
     const { qualifica, comando, mail } = st.profilo();
     fatto({ nome: chi, luogo: dove, ruolo: [qualifica, comando && 'Comando di ' + comando].filter(Boolean).join(', '), quando: adesso(), firma: tela.leggi(), mail });
   };
-  return [h('div', { class: 'griglia' }, casella('f-nome', 'Nome e cognome', gia || mioNome() || prima || ''), casella('f-luogo', 'Luogo', aperta.d.comune || '')),
+  return [h('div', { class: 'griglia' }, casella('f-nome', 'Nome e cognome', mio), dove), nota,
+    !mio && h('p', { class: 'muto' }, 'Scrivi cognome e nome in ', h('a', { href: '#area' }, 'Area personale'), ': la prossima volta li trovi già qui.'),
     h('p', { class: 'invito' }, 'Firma qui sotto con il dito o con il mouse. Data e ora si aggiungono da sole.'), h('div', { class: 'foglio' }, tela.e), errore,
     h('div', { class: 'azioni' }, bott(pulsante, firmaOra, 'primo'), bott('Cancella e rifai', tela.pulisci))];
 }
@@ -1163,10 +1250,13 @@ function verbale() {
   }, d.r_firma ? 'primo' : null);
   if (!d.r_firma) {
     if (bloccata(d)) return h('p', null, 'Il verbale non è stato firmato.');
-    return h('div', null, h('p', null, `Il verbale riporta i dati della pratica, le integrazioni richieste e il termine di ${LIMITE} giorni. Se non scrivi la data della richiesta, vale quella della firma.`),
-      h('div', { class: 'griglia' }, nel('n_chieste'), nel('n_dal'), nel('r_note')), ...firmabile(d.r_nome, 'Firma il verbale', dati => {
+    // Oggi è solo proposto: la data si salva firmando o cambiandola, perché da lì partono il termine e gli avvisi.
+    const dal = nel('n_dal'), giorno = dal.querySelector('input');
+    giorno.value ||= oggi();
+    return h('div', null, h('p', null, `Il verbale riporta i dati della pratica, le integrazioni richieste e il termine di ${LIMITE} giorni. Il termine parte dalla data “Chieste il”, che si salva quando firmi.`),
+      h('div', { class: 'griglia' }, nel('n_chieste'), dal, nel('r_note')), ...firmabile('r', 'Firma il verbale', dati => {
         if (!aperta.d.n_chieste) { avviso('Scrivi prima cosa si chiede.'); return $('c-n_chieste').focus(); }
-        if (!aperta.d.n_dal) modifica('n_dal', oggi());
+        if (!aperta.d.n_dal) modifica('n_dal', giorno.value || oggi());
         for (const [k, v] of Object.entries(dati)) modifica('r_' + k, v);
         modifica('r_chieste', aperta.d.n_chieste); modifica('r_dal', aperta.d.n_dal); modifica('r_inviato', '');
         apriSezione('verbale');
@@ -1181,10 +1271,12 @@ function verbale() {
     invioVerbale());
 }
 const elencoRighe = t => (t || '').split('\n').map(x => x.trim()).filter(Boolean);
+// Il QR contiene solo il link con l'ID: per vedere la pratica serve entrare con l'account che la tiene.
+const testaPdf = p => ({ testa: p.d.numero ? 'Pratica n. ' + p.d.numero : 'Pratica senza numero', titolo: nome(p) || 'Titolare da indicare', id: codice(p.id), link: location.href.split('#')[0] + '#p-' + codice(p.id).replace('-', '') });
 const nomeVerbale = () => ['Verbale di revisione', aperta.d.numero, nome(aperta)].filter(Boolean).join(' ').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\w.-]+/g, ' ').trim();
 async function pdfVerbale() {
   const { pdf } = await import('./riepilogo.js'), p = aperta, d = p.d, it = v => v && testo({ t: 'date' }, v), dal = d.r_firma ? d.r_dal : d.n_dal || oggi(), coppie = l => l.filter(x => x[1]);
-  return pdf({ titolo: titolo(p), sotto: luogo(p), tipo: d.r_firma ? 'Verbale di revisione' : 'Bozza del verbale di revisione', stato: '', esito: { nome: 'In revisione', colore: 'giallo' }, data: it(oggi()), parti: [
+  return pdf({ ...testaPdf(p), sotto: luogo(p), tipo: d.r_firma ? 'Verbale di revisione' : 'Bozza del verbale di revisione', stato: '', esito: { nome: 'In revisione', colore: 'giallo' }, data: it(oggi()), parti: [
     { titolo: 'Pratica', gruppi: [{ righe: coppie([['Pratica di prevenzione n°', d.numero], ['N° protocollo', d.protocollo], ['Del', it(d.data)], ['Impianto', impiantoDi(d)], ['Ditta / proprietario', nome(p)], ['Indirizzo', luogo(p)],
       ['Tecnico delegato', [d.tec_cognome, d.tec_nome].filter(Boolean).join(' ')], ['Data della visita', it(d.v_data)], ['Commento sulla visita', d.v_commento]]) }] },
     { titolo: 'Integrazioni richieste', gruppi: [{ righe: elencoRighe(d.r_firma ? d.r_chieste : d.n_chieste).map(t => [t]) }] },
@@ -1238,7 +1330,7 @@ async function creaPdf(e) {
     const imp = st.impegni().filter(i => i.d.pratica === p.id);
     if (imp.length) parti.push({ titolo: 'Impegni', gruppi: [{ righe: imp.map(({ d: i }) => [testo({ t: 'date' }, i.data) + (i.ora ? ', ' + i.ora : ''), i.cosa + (i.fatto ? ' (fatto)' : '') + (i.note ? '. ' + i.note : '')]) }] });
     if (l.length) parti.push({ titolo: 'In sospeso', gruppi: [{ righe: l.map(t => [t]) }] });
-    const s = semaforo(d), byte = await pdf({ titolo: titolo(p), sotto: luogo(p), parti, esito: s, tipo: d.f_firma ? 'Documento conclusivo' : 'Riepilogo provvisorio',
+    const s = semaforo(d), byte = await pdf({ ...testaPdf(p), sotto: luogo(p), parti, esito: s, tipo: d.f_firma ? 'Documento conclusivo' : 'Riepilogo provvisorio',
       stato: [s.nome === 'Integrazioni' && scadenza(d) ? 'Integrazioni attese entro il ' + testo({ t: 'date' }, scadenza(d).limite) : '', d.conclusa && 'Archiviata il ' + testo({ t: 'date' }, d.conclusa)].filter(Boolean).join('. '),
       firma: d.f_firma && { tratti: d.f_firma, nome: d.f_nome, ruolo: d.f_ruolo, dove: `${d.f_luogo}, ${d.f_quando}` }, data: testo({ t: 'date' }, oggi()) });
     const file = [d.f_firma ? 'Documento conclusivo pratica' : 'Riepilogo pratica', d.numero, nome(p)].filter(Boolean).join(' ').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\w.-]+/g, ' ').trim();
@@ -1271,7 +1363,7 @@ async function riapri(id) {
 function disegnaScheda() {
   base = firma(aperta);
   const d = aperta.d;
-  vista.replaceChildren(h('div', { class: 'scheda-testa' }, h('h1', { id: 'titolo' }), h('p', { id: 'riassunto', class: 'riassunto' }), rigaProgramma()),
+  vista.replaceChildren(h('div', { class: 'scheda-testa' }, h('h1', { id: 'titolo' }), h('p', { id: 'riassunto', class: 'riassunto' })),
     h('div', { class: 'scheda-guida' }, h('div', { id: 'passi', class: 'percorso', role: 'group', 'aria-label': 'Passi della pratica' }), h('div', { class: 'schede', id: 'schede' })),
     h('div', { class: 'corpo' + (bloccata(d) ? ' archiviata' : '') },
       d.conclusa ? h('div', { class: 'conclusa' }, h('p', null, h('b', null, 'Conclusa il ' + testo({ t: 'date' }, d.conclusa)), '. È in archivio e si può solo leggere.'), bott('Riapri la pratica', () => riapri(aperta.id)))
@@ -1292,7 +1384,7 @@ async function elimina() {
   avviso('Pratica spostata nel cestino.', ['Ripristina', () => ripristina(p.id)]);
 }
 function stampa(p) {
-  $('stampa').replaceChildren(h('h1', null, titolo(p)), h('p', null, [luogo(p), p.d.conclusa && 'Conclusa il ' + testo({ t: 'date' }, p.d.conclusa)].filter(Boolean).join('. ')), ...sezioniDi(p.d).filter(s => s.id !== 'verbale' || p.d.r_firma).map(s => ({ ...s, gruppi: s.gruppi.filter(g => g.campi.length) })).filter(s => s.gruppi.length).flatMap(s => [h('h2', null, s.titolo),
+  $('stampa').replaceChildren(h('h1', null, titolo(p)), h('p', null, ['ID ' + codice(p.id), luogo(p), p.d.conclusa && 'Conclusa il ' + testo({ t: 'date' }, p.d.conclusa)].filter(Boolean).join('. ')), ...sezioniDi(p.d).filter(s => s.id !== 'verbale' || p.d.r_firma).map(s => ({ ...s, gruppi: s.gruppi.filter(g => g.campi.length) })).filter(s => s.gruppi.length).flatMap(s => [h('h2', null, s.titolo),
     ...s.gruppi.flatMap(g => [g.titolo && h('h3', null, g.titolo), h('dl', null, g.campi.map(c => h('div', null, h('dt', null, c.eti || c.l), h('dd', null, testo(c, p.d[c.k]) || '–'))))])].filter(Boolean)));
 }
 
@@ -1511,12 +1603,32 @@ document.addEventListener('visibilitychange', () => {
 
 /* ---------- navigazione ---------- */
 const rotta = () => location.hash.slice(1) || 'elenco';
+// Link del QR stampato sui PDF. Dopo il trasloco disegna() lo manda al nuovo sito. Chi non ha la pratica non vede nulla.
+let cercato = '';
+async function daQr(letto) {
+  const qui = rotta(), trova = () => [...st.pratiche.values()].find(p => !p.tipo && !p.eliminata && codice(p.id).replace('-', '') === codiceLetto(letto));
+  let p = trova();
+  if (!p && fg.collegato() && !cornice) {
+    vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Cerco la pratica…'), h('p', { class: 'muto' }, 'ID ' + letto)));
+    if (cercato === qui) return; // la ricerca è già partita
+    cercato = qui;
+    try { await sincronizza(true); } finally { cercato = ''; }
+    if (rotta() !== qui || bloccato || serveAccesso()) return;
+    p = trova();
+  }
+  if (p) { aperta = p; sezione = inRevisione(p.d) && !p.d.conclusa ? 'revisione' : 'pratica'; }
+  history.replaceState(null, '', p ? '#pratica-' + p.id : '#elenco');
+  disegna();
+  if (!p) avviso('Nessuna pratica con questo ID nel tuo account.');
+}
 function disegna() {
+  if (NUOVO_INDIRIZZO && rotta().startsWith('p-')) return location.replace(NUOVO_INDIRIZZO + '#' + rotta());
   if (bloccato) return disegnaBlocco();
   document.body.classList.toggle('bloccato', serveAccesso());
   if (serveAccesso()) return disegnaAccesso();
   $('vai-accesso').hidden = !!conto || cornice;
   let r = rotta();
+  if (r.startsWith('p-')) return daQr(r.slice(2));
   if (r === 'accesso' && conto) history.replaceState(null, '', '#' + (r = 'elenco'));
   if (r === 'nuova') { aperta = st.nuova(); sezione = 'pratica'; history.replaceState(null, '', '#pratica-' + aperta.id); disegnaScheda(); }
   else if (r.startsWith('pratica-')) {
