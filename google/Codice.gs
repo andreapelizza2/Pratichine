@@ -122,6 +122,7 @@ function gestisci_(c) {
   if (c.cambio) return cambio_(c, email);
   if (c.verbale) return inviaVerbale_(c.verbale, email);
   if (c.allegato) return allegato_(c.allegato, email);
+  if (c.colleghi) return colleghi_(c.colleghi, email);
   if (c.piva) return impresa_(String(c.piva));
 
   const arrivo = Array.isArray(c.pratiche) ? c.pratiche : [];
@@ -139,9 +140,13 @@ function gestisci_(c) {
     const schede = [apri_('Pratiche', email), apri_('Impegni', email), apri_('Turni', email), apri_('Contatti', email)];
     const ultimo = Math.max(...schede.map(f => f.ultimo)), ora = Math.max(Date.now(), ultimo + 1);
     const accettate = [], daMandare = new Set();
-    arrivo.forEach(p => scrivi_(schede[TIPI.indexOf(p.tipo) + 1], p, email, ora, accettate, daMandare));
+    const quote = condivise_();
+    arrivo.filter(p => p.condivisa).forEach(p => scriviCollega_(schede[0], quote, p, email, ora, accettate));
+    arrivo.filter(p => !p.condivisa).forEach(p => scrivi_(schede[TIPI.indexOf(p.tipo) + 1], p, email, ora, accettate, daMandare));
     // Con un contatto se ne vanno anche i suoi documenti.
     arrivo.filter(p => p.tipo === 'contatto' && p.eliminata && accettate.indexOf(p.id) >= 0).forEach(p => togliAllegati_(email, r => r.contatto === p.id));
+
+    togliCondivise_(q => q.email === email && arrivo.some(p => p.id === q.pratica && p.eliminata && !p.condivisa && accettate.indexOf(p.id) >= 0));
 
     const dal = Number(c.dal) || 0, uscita = [], prese = new Set(accettate);
     // Le versioni vecchie del sito non conoscono i contatti: non si mandano.
@@ -152,7 +157,7 @@ function gestisci_(c) {
     const attesa = mio ? utenti_().filter(u => u.stato === 'in attesa') : [];
     const tutti = mio ? utenti_() : [];
     return { cambio: (utenti_().find(u => u.email === email) || {}).nuova || '', cambi: tutti.filter(u => u.nuova && u.nuova[0] !== '>' && u.stato === 'abilitato').map(u => ({ da: u.email, a: u.nuova })),
-      inAttesa: attesa.map(u => u.email), daConfermare: attesa.filter(u => u.id).map(u => u.email), formato: 'pratichine', funzioni: ['contatti', 'verbale', 'cambio'], accettate: accettate, pratiche: uscita,
+      inAttesa: attesa.map(u => u.email), daConfermare: attesa.filter(u => u.id).map(u => u.email), formato: 'pratichine', funzioni: ['contatti', 'verbale', 'cambio', 'colleghi'], accettate: accettate, pratiche: uscita, condivise: perCollega_(schede[0], quote, email),
       visto: Math.max(ultimo, accettate.length ? ora : 0) };
   } finally { lucchetto.releaseLock(); }
 }
@@ -170,12 +175,29 @@ function apri_(nome, email) {
 }
 
 function scrivi_(f, p, email, ora, accettate, daMandare) {
-  const { s, tab, testa, col, righe } = f, i = righe.get(p.id), prima = i !== undefined ? tab[i] : null;
-  if (prima && Number(prima[col('Versione')]) > p.agg) { daMandare.add(p.id); return; }
+  const { tab, col, righe } = f, i = righe.get(p.id), prima = i !== undefined ? tab[i] : null;
   if (prima && Number(prima[col('Versione')]) === p.agg) { accettate.push(p.id); return; }
-  const dati = JSON.stringify({ id: p.id, tipo: TIPI.indexOf(p.tipo) >= 0 ? p.tipo : undefined, creata: p.creata, agg: p.agg, eliminata: !!p.eliminata, d: p.eliminata ? {} : p.d });
+  const q = prima ? JSON.parse(prima[col('Dati')]) : {};
+  // Un collega ha scritto la revisione e questo dispositivo non l'ha ancora vista: la revisione resta, il resto si aggiorna.
+  if (q.rev > (Number(p.base) || 0)) {
+    daMandare.add(p.id);
+    if (p.agg <= (q.pro || q.agg)) return;
+    const d = Object.assign({}, p.d);
+    REVISIONE.forEach(k => { if (q.d[k] === undefined) delete d[k]; else d[k] = q.d[k]; });
+    riscrivi_(f, i, Object.assign({}, p, { d, agg: Math.max(p.agg, q.agg) + 1, rev: q.rev }), email, ora, t => COLONNE_REVISIONE.indexOf(t) < 0);
+    return;
+  }
+  if (prima && Number(prima[col('Versione')]) > p.agg) { daMandare.add(p.id); return; }
+  riscrivi_(f, i, Object.assign({}, p, { rev: q.rev, pro: undefined }), email, ora, () => true);
+  accettate.push(p.id);
+}
+// Scrive la riga di una scheda. `nuove` dice quali colonne leggibili prendere da p.mostra: le altre restano com'erano.
+function riscrivi_(f, i, p, email, ora, nuove) {
+  const { s, tab, testa, col, righe } = f, prima = i !== undefined ? tab[i] : null;
+  const dati = JSON.stringify({ id: p.id, tipo: TIPI.indexOf(p.tipo) >= 0 ? p.tipo : undefined, creata: p.creata, agg: p.agg, eliminata: !!p.eliminata, rev: p.rev, pro: p.pro, d: p.eliminata ? {} : p.d });
   if (dati.length > 49000) throw new Error('Una pratica contiene troppo testo.');
-  const mostra = p.eliminata ? {} : (p.mostra || {});
+  const mostra = {};
+  if (!p.eliminata) Object.keys(p.mostra || {}).forEach(t => { if (nuove(t)) mostra[t] = p.mostra[t]; });
   Object.keys(mostra).slice(0, 200).forEach(t => {
     if (testa.indexOf(t) >= 0) return;
     testa.push(t);
@@ -184,14 +206,98 @@ function scrivi_(f, p, email, ora, accettate, daMandare) {
   });
   const fisse = { ID: p.id, Dati: dati, Account: email, Eliminata: p.eliminata ? 'sì' : '' };
   const numeri = { Versione: p.agg, Ricevuta: ora, 'Ultima modifica': new Date(p.agg) };
-  const valori = testa.map(t => t in numeri ? numeri[t] : t in fisse ? fisse[t] : mostra[t]);
+  const valori = testa.map(t => t in numeri ? numeri[t] : t in fisse ? fisse[t] : p.eliminata || nuove(t) ? mostra[t] : prima[testa.indexOf(t)]);
   const n = prima ? i : tab.length;
   if (s.getMaxRows() < n + 1) s.insertRowAfter(s.getMaxRows());
   s.getRange(n + 1, 1, 1, valori.length).setValues([valori.map(v => typeof v === 'number' || v instanceof Date ? v : testo_(v))]);
   if (p.eliminata) s.hideRows(n + 1); else if (prima && prima[col('Eliminata')]) s.showRows(n + 1);
   tab[n] = valori;
-  righe.set(p.id, n);
-  accettate.push(p.id);
+  if (i === undefined) righe.set(p.id, n);
+}
+
+/**
+ * Revisione fatta da un collega. Chi ha la pratica sceglie i colleghi, tra gli utenti già abilitati: solo loro la ricevono, e
+ * possono cambiare solo i campi qui sotto. Il QR da solo non apre niente. Contatti e documenti non passano mai da qui.
+ */
+const REVISIONE = ['n_arrivate', 'n_esito', 'n_commento', 'f_nome', 'f_ruolo', 'f_luogo', 'f_quando', 'f_firma'];
+const COLONNE_REVISIONE = ['Integrazioni - Richiesta - Ricevute il', 'Integrazioni - Valutazione - Esito finale', 'Integrazioni - Valutazione - Commento (serve se non è idoneo)',
+  'Conclusione - Firma - Nome e cognome', 'Conclusione - Firma - Qualifica e Comando', 'Conclusione - Firma - Luogo', 'Conclusione - Firma - Firmato il', 'Conclusione - Firma - Firma', 'Stato', 'Scadenza integrazioni'];
+const PER_PRATICA = 5;
+const inRevisione_ = q => !q.eliminata && !q.d.cestino && !q.d.conclusa && (q.d.v_esito === 'Integrazioni' || !!(q.d.n_dal || q.d.n_arrivate || q.d.n_esito));
+const attivo_ = u => u.stato === 'abilitato' || u.stato === 'proprietario';
+function condivise_() {
+  const s = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Condivise');
+  return s ? s.getDataRange().getValues().slice(1).map((r, i) => ({ riga: i + 2, pratica: String(r[0]), email: String(r[1]).toLowerCase(), collega: String(r[2]).toLowerCase() })) : [];
+}
+function togliCondivise_(quali) {
+  condivise_().filter(quali).reverse().forEach(q => SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Condivise').deleteRow(q.riga));
+}
+const rigaDi_ = (f, q) => f.tab.findIndex((r, i) => i > 0 && String(r[f.col('ID')]) === q.pratica && String(r[f.col('Account')]).toLowerCase() === q.email);
+function scriviCollega_(f, quote, p, email, ora, accettate) {
+  const quota = quote.find(q => q.pratica === p.id && q.collega === email), i = quota ? rigaDi_(f, quota) : -1;
+  if (i < 0) return; // condivisione tolta: non si scrive nulla
+  const q = JSON.parse(f.tab[i][f.col('Dati')]);
+  if (q.eliminata || q.agg === p.agg) { if (!q.eliminata) accettate.push(p.id); return; }
+  const d = Object.assign({}, q.d), puo = inRevisione_(q), dopo = p.d || {};
+  if (puo) REVISIONE.forEach(k => { if (typeof dopo[k] === 'string' && dopo[k] && dopo[k].length <= 20000) d[k] = dopo[k]; else delete d[k]; });
+  const chiaro = x => JSON.stringify(Object.keys(x).sort().map(k => [k, x[k]])), uguale = p.agg > q.agg && chiaro(d) === chiaro(dopo);
+  const agg = uguale ? p.agg : Math.max(p.agg, q.agg) + 1;
+  riscrivi_(f, i, { id: q.id, creata: q.creata, agg, d, rev: puo ? agg : q.rev, pro: q.pro || q.agg, mostra: p.mostra }, quota.email, ora, t => puo && COLONNE_REVISIONE.indexOf(t) >= 0);
+  if (uguale) accettate.push(p.id);
+}
+// Le pratiche che altri hanno condiviso con questa persona, ogni volta tutte: così sparisce subito quella che non lo è più.
+function perCollega_(f, quote, email) {
+  const mie = quote.filter(q => q.collega === email);
+  if (!mie.length) return [];
+  const attivi = new Set(utenti_().filter(attivo_).map(u => u.email)), nomi = nomi_();
+  return mie.filter(q => attivi.has(q.email)).map(q => {
+    const i = rigaDi_(f, q), p = i > 0 ? JSON.parse(f.tab[i][f.col('Dati')]) : null;
+    return p && !p.eliminata && !p.d.cestino ? { id: p.id, creata: p.creata, agg: p.agg, d: p.d, condivisa: nomi[q.email] || 'un collega' } : null;
+  }).filter(Boolean);
+}
+// Qualifica, cognome, nome e Comando dai profili. Le mail non escono mai da qui.
+function nomi_() {
+  const f = apri_('Turni', ''), nomi = {};
+  f.tab.slice(1).forEach(r => {
+    try {
+      const p = JSON.parse(r[f.col('Dati')]).d || {}, chi = [p.cognome, p.nome].filter(Boolean).join(' ');
+      if (chi) nomi[String(r[f.col('Account')]).toLowerCase()] = riga_([p.qualifica, chi].filter(Boolean).join(' ') + (p.comando ? ', Comando di ' + p.comando : ''));
+    } catch (x) { /* riga senza profilo */ }
+  });
+  return nomi;
+}
+function colleghi_(c, email) {
+  const lucchetto = LockService.getScriptLock();
+  lucchetto.waitLock(20000);
+  try {
+    const f = apri_('Pratiche', email), id = String(c.pratica), i = f.righe.get(id), q = i === undefined ? null : JSON.parse(f.tab[i][f.col('Dati')]);
+    if (!q || q.eliminata) throw new Error('Pratica non trovata.');
+    const memoria = PropertiesService.getScriptProperties();
+    let chiave = memoria.getProperty('colleghi');
+    if (!chiave) memoria.setProperty('colleghi', chiave = Utilities.getUuid());
+    // Ogni collega ha un codice al posto della mail.
+    const nomi = nomi_(), tutti = utenti_().filter(u => attivo_(u) && u.email !== email).map(u => ({ email: u.email, nome: nomi[u.email], id: Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(u.email, chiave)).slice(0, 24) }));
+    const quote = condivise_().filter(x => x.pratica === id && x.email === email), chi = tutti.find(u => u.id === (c.metti || c.togli));
+    if ((c.metti || c.togli) && !chi) throw new Error('Collega non trovato.');
+    if (c.togli) togliCondivise_(x => x.pratica === id && x.email === email && x.collega === chi.email);
+    if (c.metti && !quote.some(x => x.collega === chi.email)) {
+      if (!inRevisione_(q)) throw new Error('Si condivide solo una pratica in revisione.');
+      if (quote.length >= PER_PRATICA) throw new Error(`Al massimo ${PER_PRATICA} colleghi per pratica.`);
+      const g = SpreadsheetApp.getActiveSpreadsheet();
+      let s = g.getSheetByName('Condivise');
+      if (!s) {
+        s = g.insertSheet('Condivise');
+        s.getRange(1, 1, 1, 4).setValues([['Pratica', 'Account', 'Collega', 'Dal']]).setFontWeight('bold');
+        s.setFrozenRows(1);
+      }
+      const n = s.getLastRow() + 1;
+      if (s.getMaxRows() < n) s.insertRowAfter(s.getMaxRows());
+      s.getRange(n, 1, 1, 4).setValues([[testo_(id), testo_(email), testo_(chi.email), new Date()]]);
+    }
+    SpreadsheetApp.flush();
+    const scelti = new Set(condivise_().filter(x => x.pratica === id && x.email === email).map(x => x.collega));
+    return { colleghi: tutti.filter(u => u.nome || scelti.has(u.email)).map(u => ({ id: u.id, nome: u.nome || 'Collega senza nome nel profilo', scelto: scelti.has(u.email) })) };
+  } finally { lucchetto.releaseLock(); }
 }
 
 /**
@@ -232,10 +338,10 @@ function sposta_(email, verificata, decidi) {
       io = utenti_()[i];
     }
     const nuova = io.nuova.slice(1);
-    ['Pratiche', 'Impegni', 'Turni', 'Contatti', 'Allegati'].forEach(nome => {
+    [['Pratiche'], ['Impegni'], ['Turni'], ['Contatti'], ['Allegati'], ['Condivise'], ['Condivise', 'Collega']].forEach(([nome, colonna]) => {
       const s = f.getSheetByName(nome), righe = s ? s.getLastRow() - 1 : 0;
       if (righe < 1) return;
-      const col = s.getRange(1, 1, 1, 10).getValues()[0].map(String).indexOf('Account') + 1, zona = s.getRange(2, col, righe, 1), v = zona.getValues();
+      const col = s.getRange(1, 1, 1, 10).getValues()[0].map(String).indexOf(colonna || 'Account') + 1, zona = s.getRange(2, col, righe, 1), v = zona.getValues();
       if (v.some(r => String(r[0]).toLowerCase() === email)) zona.setValues(v.map(r => [testo_(String(r[0]).toLowerCase() === email ? nuova : r[0])]));
     });
     SpreadsheetApp.flush();

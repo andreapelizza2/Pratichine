@@ -2,7 +2,7 @@
 import { SCRIPT_URL } from './config.js';
 import * as ac from './accesso.js';
 import { CAMPI, intestazione, testo, avviso, nome, luogo, semaforo, scadenza, nomeContatto } from './schema.js';
-import { daSincronizzare, valida, unisci, pratiche, scrivi, pulita } from './store.js';
+import { daSincronizzare, valida, unisci, pratiche, scrivi, pulita, lascia } from './store.js';
 
 export const configurato = !!(ac.attivo && SCRIPT_URL);
 export const collegato = () => configurato && ac.collegato();
@@ -72,7 +72,7 @@ export async function sincronizza(approva) {
     const gettone = await ac.prendiGettone();
     // I contatti partono solo se lo script pubblicato li conosce.
     const tutte = daSincronizzare(), conosce = funzioni.includes('contatti'), invio = tutte.filter(p => conosce || p.tipo !== 'contatto').slice(0, 50);
-    const r = await chiedi({ gettone, dal, approva, contatti: true, pratiche: invio.map(p => ({ ...pulita(p), mostra: mostra(p) })) });
+    const r = await chiedi({ gettone, dal, approva, contatti: true, pratiche: invio.map(p => ({ ...pulita(p), base: p.sinc, mostra: mostra(p) })) });
     if (r.errore === 'accesso') { ac.esci(); throw new Error('Accesso scaduto: rientra con il tuo account.'); }
     if (r.errore === 'spostata') throw Object.assign(new Error(ERRORI.spostata), { spostata: true });
     if (r.errore === 'cambio') throw new Error(ERRORI.cambio);
@@ -83,6 +83,10 @@ export async function sincronizza(approva) {
     if (r.errore) throw new Error('Il foglio Google ha risposto con un errore: ' + r.errore);
     const inviate = invio.map(p => [p.id, p.agg]);
     await unisci(valida(r), true);
+    // Pratiche in revisione condivise da un collega, ognuna con il nome di chi la segue.
+    const condivise = new Map((r.condivise || []).map(p => [p.id, String(p.condivisa).slice(0, 200)]));
+    for (const p of [...pratiche.values()]) if (p.condivisa && !condivise.has(p.id)) await lascia(p.id);
+    if (condivise.size) await unisci(valida({ ...r, pratiche: r.condivise }).map(p => ({ ...p, condivisa: condivise.get(p.id) })), true);
     for (const id of r.accettate) {
       const agg = inviate.find(x => x[0] === id)?.[1], p = pratiche.get(id);
       if (p && agg && p.sinc !== agg) { p.sinc = agg; await scrivi(p); }
