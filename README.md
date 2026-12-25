@@ -107,3 +107,5 @@ Prova in locale: `python3 -m http.server` nella cartella, poi <http://localhost:
 I caratteri Barlow e Barlow Condensed sono distribuiti con licenza SIL Open Font (`fonts/LICENSE.txt`).
 
 Ogni pratica ha un ID breve, ricavato dal suo identificativo casuale (`codice` in `schema.js`), stampato nei PDF con un QR. Il QR contiene solo l'indirizzo del sito con `#p-ID`: la pratica si apre dopo l'accesso, e solo se è di quell'account. Con `NUOVO_INDIRIZZO` impostato, i vecchi QR portano al nuovo sito. Il QR si disegna con `qrcode/qrcode.js` (qrcode-generator, licenza MIT).
+
+La revisione può farla un collega: chi ha la pratica lo sceglie nel passo 5 tra gli utenti abilitati (scheda `Condivise` del foglio). Lo script gli manda solo quella pratica e accetta da lui solo i campi in `REVISIONE` di `Codice.gs`.

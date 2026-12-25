@@ -116,6 +116,8 @@ function sincronizza(muto, approva) {
       // L'elenco mostra subito quello che è arrivato, senza togliere il cursore dalla ricerca.
       else if ($('scheda-elenco') && !bloccato) { if (prima !== versioni()) document.activeElement?.id === 'cerca' ? righe() : disegnaElenco(); }
       else if ($('impegni') && aperta && st.pratiche.get(aperta.id) === aperta) impegniPratica();
+      // Il collega ha tolto la condivisione mentre la pratica era aperta qui.
+      if (aperta?.condivisa && !st.pratiche.has(aperta.id) && rotta() === 'pratica-' + aperta.id) { clearTimeout(attesa); attesa = null; aperta = null; location.hash = 'elenco'; avviso('Questa pratica non è più condivisa con te.'); }
       // La scheda aperta è stata aggiornata da un altro dispositivo: si mostra la versione nuova.
       if (!attesa && aperta && rotta() === 'pratica-' + aperta.id && st.pratiche.has(aperta.id) && st.pratiche.get(aperta.id) !== aperta) disegna();
     }
@@ -326,7 +328,7 @@ function filtrate() {
   return (archivio() ? concluse() : inCorsoOra())
     .filter(p => !filtro.stato || semaforo(p.d).nome === filtro.stato)
     .filter(p => !filtro.tipo || p.d.tipo?.includes(filtro.tipo) || impiantoDi(p.d) === filtro.tipo)
-    .filter(p => { const t = norm(CAMPI.map(c => c.t === 'sn' ? '' : testo(c, p.d[c.k])).join(' ')); return parole.every(w => t.includes(w)) || (/\d/.test(filtro.q) && codice(p.id).replace('-', '') === codiceLetto(filtro.q)); })
+    .filter(p => { const t = norm(CAMPI.map(c => c.t === 'sn' ? '' : testo(c, p.d[c.k])).join(' ')); return parole.every(w => t.includes(w)) || codice(p.id).replace('-', '') === codiceLetto(filtro.q); })
     .sort((a, b) => filtro.ordine === 'mancanti' ? mancanti(b).length - mancanti(a).length || b.agg - a.agg : b.agg - a.agg);
 }
 function prossima(p) {
@@ -339,7 +341,7 @@ function righe() {
     h('a', { href: '#pratica-' + p.id },
       h('span', null, h('b', null, p.d.numero ? 'Pratica ' + p.d.numero : 'Pratica senza numero'), h('span', { class: 'muto' }, [impiantoDi(p.d) === CT && CT, ...(p.d.tipo || [])].filter(Boolean).join(', ') || 'Tipo da indicare'), h('br'), lampada(p.d)),
       h('span', null, nome(p) || 'Proprietario da indicare', h('br'), h('span', { class: 'muto' }, luogo(p) || 'Indirizzo da indicare')),
-      h('span', null, p.d.conclusa && [h('span', null, 'Conclusa il ' + testo({ t: 'date' }, p.d.conclusa)), h('br')], documenti(p), ...(prossima(p) || []))), contatti(p.d, 'prop', nome(p) || 'il proprietario'))))
+      h('span', null, p.d.conclusa && [h('span', null, 'Conclusa il ' + testo({ t: 'date' }, p.d.conclusa)), h('br')], documenti(p), p.condivisa && [h('br'), h('span', { class: 'muto' }, 'Condivisa da ' + p.condivisa)], ...(prossima(p) || []))), contatti(p.d, 'prop', nome(p) || 'il proprietario'))))
     : h('div', { class: 'vuoto' }, h('h3', null, !vuoto ? 'Nessuna pratica trovata' : archivio() ? 'L’archivio è vuoto' : concluse().length ? 'Nessuna pratica in corso' : 'Ancora nessuna pratica'),
       h('p', null, !vuoto ? 'Prova con meno parole o togli i filtri.' : archivio() ? 'Quando segni una pratica come conclusa la trovi qui. Il comando è nella pratica, alla voce “Firma e documento”.' : 'Premi “Nuova pratica” e compila la scheda come faresti sul foglio: si salva da sola.')));
 }
@@ -1148,7 +1150,9 @@ function apriSezione(id) {
     h('div', { class: 'passi' }, vai('Indietro: ', -1) || h('a', { class: 'bott', href: aperta.d.conclusa ? '#archivio' : '#elenco' }, 'Torna alle pratiche'), vai('Avanti: ', 1) || h('a', { class: 'bott', href: aperta.d.conclusa ? '#archivio' : '#elenco' }, 'Torna alle pratiche')));
   suggerimento(); riassunto();
   if (id === 'impegni') impegniPratica();
-  if (bloccata(aperta.d)) blinda();
+  if (bloccata(aperta.d) || (aperta.condivisa && !['revisione', 'conclusione'].includes(id))) blinda();
+  if (aperta.condivisa && !bloccata(aperta.d) && $('c-n_arrivate')) $('c-n_arrivate').disabled = false;
+  if (id === 'revisione' && !aperta.condivisa && !aperta.d.conclusa) colleghi();
 }
 // Firmata o in archivio, la pratica si legge soltanto.
 const bloccata = d => !!(d.conclusa || d.f_firma);
@@ -1187,11 +1191,37 @@ function lavagna() {
   for (const x of ['pointerup', 'pointercancel']) e.addEventListener(x, () => { ultimo = null; });
   return { e, leggi: () => d, pulisci: () => { d = ''; ultimo = null; e.firstChild.setAttribute('d', ''); } };
 }
+// Nel passo 5: chi ha la pratica sceglie i colleghi che possono fare la revisione. Il permesso lo controlla lo script del foglio.
+async function colleghi() {
+  if (cornice || !fg.collegato()) return;
+  const p = aperta, box = h('div', { class: 'colleghi' }), errore = h('p', { class: 'manca', role: 'alert' });
+  $('sezione').querySelector('.sezione').append(h('h3', null, 'Revisione con un collega'),
+    h('p', { class: 'muto' }, 'Chi scegli vede questa pratica nel suo elenco e la apre anche dal QR. Può compilare e firmare solo la revisione. I tuoi contatti e i documenti allegati restano privati.'), box, errore);
+  const chiama = async cosa => {
+    errore.textContent = '';
+    for (const e of box.querySelectorAll('button,select')) e.disabled = true;
+    try {
+      await salvaOra();
+      if (!st.pratiche.has(p.id) || st.pratiche.get(p.id).sinc !== st.pratiche.get(p.id).agg || !fg.funzioni.length) await sincronizza(true);
+      if (!fg.funzioni.includes('colleghi')) throw new Error(fg.funzioni.length ? 'La condivisione non è ancora attiva sul foglio Google.' : 'Serve la connessione per scegliere un collega.');
+      mostra((await fg.domanda({ colleghi: { pratica: p.id, ...cosa } })).colleghi);
+      if (cosa) avviso(cosa.metti ? 'Pratica condivisa.' : 'Condivisione tolta.');
+    } catch (x) { errore.textContent = x.message; for (const e of box.querySelectorAll('button,select')) e.disabled = false; if (!box.children.length) box.append(bott('Riprova', () => chiama())); }
+  };
+  const mostra = l => {
+    const si = l.filter(c => c.scelto), no = l.filter(c => !c.scelto).sort((a, b) => a.nome.localeCompare(b.nome, 'it'));
+    const menu = h('select', { id: 'collega' }, h('option', { value: '' }, 'Scegli un collega'), no.map(c => h('option', { value: c.id }, c.nome)));
+    box.replaceChildren(...[si.length > 0 && h('ul', null, si.map(c => h('li', null, h('span', null, c.nome), bott('Togli', () => chiama({ togli: c.id }))))),
+      no.length ? h('div', null, h('label', { for: 'collega' }, 'Condividi con'), h('div', { class: 'conbott' }, menu, bott('Condividi', () => menu.value ? chiama({ metti: menu.value }) : menu.focus())))
+        : !si.length && h('p', null, 'Non ci sono ancora colleghi da scegliere: compaiono quando sono abilitati e hanno scritto cognome e nome nel profilo.')].filter(Boolean));
+  };
+  await chiama();
+}
 // Ultimo passo: cosa resta, firma, documento e proposta di archiviare.
 function conclusione() {
   const d = aperta.d, s = semaforo(d), l = sospesi(aperta), pronta = s.finale && !senzaCommento(d);
   const pdf = !cornice && bott(d.f_firma ? 'Crea il documento conclusivo' : 'Crea un riepilogo provvisorio', creaPdf, d.f_firma ? 'primo' : null);
-  const archivia = !d.conclusa && bott('Archivia la pratica', concludi);
+  const archivia = !d.conclusa && !aperta.condivisa && bott('Archivia la pratica', concludi);
   const lista = l.length > 0 && [h('p', null, 'Resta in sospeso:'), h('ul', { class: 'daFare' }, l.map(t => h('li', null, t)))];
   if (d.f_firma) return h('div', null, ...firmato(d, 'f'), lista, h('div', { class: 'azioni' }, pdf, archivia));
   if (d.conclusa || !pronta) return h('div', null, !d.conclusa && h('p', null, senzaCommento(d) ? 'Prima di firmare scrivi il commento sull’esito non idoneo.' : 'Il documento conclusivo si firma quando c’è l’esito finale, idoneo o non idoneo.'),
@@ -1249,7 +1279,7 @@ function verbale() {
     b.disabled = false;
   }, d.r_firma ? 'primo' : null);
   if (!d.r_firma) {
-    if (bloccata(d)) return h('p', null, 'Il verbale non è stato firmato.');
+    if (bloccata(d) || aperta.condivisa) return h('p', null, 'Il verbale non è stato firmato.');
     // Oggi è solo proposto: la data si salva firmando o cambiandola, perché da lì partono il termine e gli avvisi.
     const dal = nel('n_dal'), giorno = dal.querySelector('input');
     giorno.value ||= oggi();
@@ -1287,7 +1317,7 @@ async function pdfVerbale() {
 // L'email parte solo premendo Invia, all'indirizzo scritto qui.
 function invioVerbale() {
   const d = aperta.d;
-  if (cornice || d.conclusa || !fg.collegato()) return null;
+  if (cornice || d.conclusa || aperta.condivisa || !fg.collegato()) return null;
   const a = h('input', { id: 'r-a', type: 'email', autocomplete: 'off', value: d.tec_mail || '', placeholder: 'nome@esempio.it' }), errore = h('p', { class: 'manca', role: 'alert' }), { qualifica, cognome, nome: n, mail } = st.profilo();
   const invia = h('button', { type: 'submit' }, 'Invia per email');
   const manda = async () => {
@@ -1337,7 +1367,7 @@ async function creaPdf(e) {
     scarica(file + '.pdf', 'application/pdf', byte); fatto = true;
   } catch (x) { console.warn(x); avviso('Il PDF non è stato creato. Controlla la connessione e riprova.'); }
   b.disabled = false; b.textContent = nota;
-  if (fatto && d.f_firma && !d.conclusa && aperta === p && await chiedi('Archiviare la pratica?', 'Il documento conclusivo è pronto. In archivio la pratica resta consultabile e si può riaprire.', [['Archivia', 'si', 'primo']], 'Non ora')) archiviaOra();
+  if (fatto && d.f_firma && !d.conclusa && !p.condivisa && aperta === p && await chiedi('Archiviare la pratica?', 'Il documento conclusivo è pronto. In archivio la pratica resta consultabile e si può riaprire.', [['Archivia', 'si', 'primo']], 'Non ora')) archiviaOra();
 }
 async function cambiaConclusa(p, data) {
   const d = { ...p.d };
@@ -1366,9 +1396,10 @@ function disegnaScheda() {
   vista.replaceChildren(h('div', { class: 'scheda-testa' }, h('h1', { id: 'titolo' }), h('p', { id: 'riassunto', class: 'riassunto' })),
     h('div', { class: 'scheda-guida' }, h('div', { id: 'passi', class: 'percorso', role: 'group', 'aria-label': 'Passi della pratica' }), h('div', { class: 'schede', id: 'schede' })),
     h('div', { class: 'corpo' + (bloccata(d) ? ' archiviata' : '') },
-      d.conclusa ? h('div', { class: 'conclusa' }, h('p', null, h('b', null, 'Conclusa il ' + testo({ t: 'date' }, d.conclusa)), '. È in archivio e si può solo leggere.'), bott('Riapri la pratica', () => riapri(aperta.id)))
+      aperta.condivisa && h('div', { class: 'conclusa' }, h('p', null, 'La segue ', h('b', null, aperta.condivisa), '. Puoi compilare e firmare la revisione, il resto si legge soltanto.')),
+      d.conclusa ? h('div', { class: 'conclusa' }, h('p', null, h('b', null, 'Conclusa il ' + testo({ t: 'date' }, d.conclusa)), '. È in archivio e si può solo leggere.'), !aperta.condivisa && bott('Riapri la pratica', () => riapri(aperta.id)))
         : d.f_firma && h('div', { class: 'conclusa' }, h('p', null, h('b', null, 'Firmata il ' + d.f_quando), '. Per modificarla va tolta la firma.'), bott('Togli la firma', togliFirma)), h('div', { id: 'sezione' }), h('div', { class: 'azioni' },
-      !cornice && bott('Stampa la scheda', () => { stampa(aperta); ponte.app ? ponte.manda('stampa', { nome: titolo(aperta) }) : print(); }), bott('Elimina pratica', elimina, 'via'))));
+      !cornice && bott('Stampa la scheda', () => { stampa(aperta); ponte.app ? ponte.manda('stampa', { nome: titolo(aperta) }) : print(); }), !aperta.condivisa && bott('Elimina pratica', elimina, 'via'))));
   apriSezione(sezione);
 }
 async function elimina() {
@@ -1480,6 +1511,7 @@ function sceltaTema() {
 const serveAccesso = () => fg.configurato && !conto && !cornice;
 function disegnaAccesso() {
   vista.replaceChildren(h('section', { class: 'corpo chiuso' }, h('img', { src: 'icons/logo.svg', alt: '', width: 96, height: 96 }), h('h1', null, 'Accedi a Pratichine'),
+    rotta().startsWith('p-') && h('p', { class: 'conclusa' }, 'QR riservato all’amministratore VVF della pratica. Per aprirla entra con il tuo account.'),
     fg.configurato ? datiAccesso() : [h('p', null, 'La registrazione con email e password non è ancora attiva. Quando lo sarà, da qui potrai accedere o creare il tuo account.'),
       h('p', null, 'Intanto puoi già usare pratiche e calendario. Restano su questo dispositivo e al primo accesso potrai spostarli nel tuo account.'),
       h('div', { class: 'azioni' }, h('a', { class: 'bott primo', href: '#elenco' }, 'Vai alle pratiche'))]));
@@ -1619,7 +1651,7 @@ async function daQr(letto) {
   if (p) { aperta = p; sezione = inRevisione(p.d) && !p.d.conclusa ? 'revisione' : 'pratica'; }
   history.replaceState(null, '', p ? '#pratica-' + p.id : '#elenco');
   disegna();
-  if (!p) avviso('Nessuna pratica con questo ID nel tuo account.');
+  if (!p) avviso('QR riservato all’amministratore VVF della pratica. Nessuna pratica con questo ID nel tuo account: se la segue un collega, chiedigli di condividerla con te.');
 }
 function disegna() {
   if (NUOVO_INDIRIZZO && rotta().startsWith('p-')) return location.replace(NUOVO_INDIRIZZO + '#' + rotta());

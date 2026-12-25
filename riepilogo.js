@@ -38,6 +38,9 @@ export async function pdf({ testa, id, link, titolo, sotto, stato, esito, tipo, 
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) { let k = c; while (k < n && q.isDark(r, k)) k++; doc.rect(QX + c * m, QY + r * m, (k - c) * m, m + 0.02, 'F'); c = k; }
   doc.link(QX, QY, LATO, LATO, { url: link });
   carattere(10, 'bold'); doc.text('ID ' + id, QX + LATO / 2, QY + LATO + 4.5, { align: 'center' });
+  const passo = carattere(7.5, 'normal', '#6a5553'), avviso = doc.splitTextToSize('QR riservato all’amministratore VVF della pratica', LATO);
+  avviso.forEach((r, i) => doc.text(r, QX + LATO / 2, QY + LATO + 8 + i * passo, { align: 'center' }));
+  const SOTTO = QY + LATO + 7 + avviso.length * passo;
   y = 21;
   scrivi(titolo, SX, STRETTO, carattere(19, 'bold') * 0.95);
   if (sotto) scrivi(sotto, SX, STRETTO, carattere(12));
@@ -46,7 +49,7 @@ export async function pdf({ testa, id, link, titolo, sotto, stato, esito, tipo, 
   carattere(12, 'bold', esito.colore === 'giallo' ? '#231716' : '#ffffff'); doc.text(esito.nome, SX + 26, y + 5.5, { align: 'center' });
   y += 10;
   if (stato) scrivi(stato, SX, STRETTO, carattere(11, 'normal', '#6a5553'));
-  y = Math.max(y, QY + LATO + 5);
+  y = Math.max(y, SOTTO);
 
   for (const p of parti) {
     y += 5; spazio(22);

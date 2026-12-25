@@ -445,8 +445,8 @@ Distaccamento volontario di Santa Maddalena (Freiwillige Feuerwehr St. Magdalena
 Distaccamento volontario di Santa Maria|46.74386|12.20307
 Distaccamento volontario di Santa Valburga|46.54806|11.00628
 Distaccamento volontario di Santo Stefano|46.77001|11.92338
-Distaccamento volontario di Sarentino|46.63492|11.35880
-Distaccamento volontario di Sarentino, Piazza Gries|46.64175|11.35638
+Distaccamento volontario di Sarentino|46.64175|11.35638
+Nuovo Distaccamento volontario di Sarentino|46.63492|11.35880
 Distaccamento volontario di Sarnes|46.68634|11.64798
 Distaccamento volontario di Scaleres|46.73997|11.59586
 Distaccamento volontario di Scena|46.68803|11.18946

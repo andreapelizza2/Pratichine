@@ -67,9 +67,16 @@ export const impegni = () => [...pratiche.values()].filter(p => !p.eliminata && 
   .sort((a, b) => (a.d.data + a.d.ora).localeCompare(b.d.data + b.d.ora));
 export const daSincronizzare = () => [...pratiche.values()].filter(p => p.agg !== p.sinc);
 
+// Una pratica di un collega non sta più qui quando la condivisione finisce.
+export async function lascia(id) {
+  pratiche.delete(id);
+  cambio();
+  if (db) await tx('readwrite', s => s.delete([conto, id]));
+}
+
 // Forma usata fuori dal dispositivo (foglio Google e backup).
 export const pulita = ({ sinc, ...p }) => p;
-export const esporta = () => ({ formato: 'pratichine', versione: 1, pratiche: [...pratiche.values()].map(pulita) });
+export const esporta = () => ({ formato: 'pratichine', versione: 1, pratiche: [...pratiche.values()].filter(p => !p.condivisa).map(pulita) });
 
 const PULIZIA = { __proto__: null, impegno: pulisciImpegno, profilo: pulisciProfilo, contatto: pulisciContatto };
 export function valida(j) {
