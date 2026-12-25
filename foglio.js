@@ -15,7 +15,7 @@ export function dimentica(sub) { try { localStorage.removeItem('pr-visto-' + sub
 const diImpegno = i => pratiche.get(i.d.pratica)?.d || {};
 function mostra(p) {
   if (p.eliminata) return {};
-  if (p.tipo === 'profilo') return { Turno: p.d.turno === 'G' ? 'Giornaliero' : p.d.turno, Salto: p.d.salto, Comando: p.d.comando, Qualifica: p.d.qualifica, Sede: p.d.sede, 'Coordinate sede': p.d.sede_punto };
+  if (p.tipo === 'profilo') return { Cognome: p.d.cognome, Nome: p.d.nome, 'Mail istituzionale': p.d.mail, Turno: p.d.turno === 'G' ? 'Giornaliero' : p.d.turno, Salto: p.d.salto, Comando: p.d.comando, Qualifica: p.d.qualifica, Sede: p.d.sede, 'Coordinate sede': p.d.sede_punto };
   if (p.tipo !== 'impegno') return { ...Object.fromEntries(CAMPI.map(c => [intestazione(c), testo(c, p.d[c.k])])),
     Stato: semaforo(p.d).nome, 'Scadenza integrazioni': (scadenza(p.d)?.limite || '').split('-').reverse().join('/') };
   const d = p.d, q = diImpegno(p);
@@ -26,6 +26,7 @@ function mostra(p) {
 export const etichetta = q => [q.numero && 'pratica ' + q.numero, nome(q)].filter(Boolean).join(' · ');
 
 export let permesso = ''; // 'si', 'attesa' o 'bloccato'
+export let funzioni = []; // cosa sa fare lo script pubblicato
 export let inAttesa = []; // iscritti da approvare, solo per il proprietario
 export let daConfermare = []; // quelli di loro che non hanno confermato l'email
 
@@ -37,6 +38,13 @@ async function chiedi(corpo) {
     return await r.json();
   } catch { throw new Error('Il foglio Google non risponde: le pratiche restano salvate qui.'); }
 }
+// Una richiesta a parte, per email e documenti. Serve la connessione.
+export async function domanda(corpo) {
+  const r = await chiedi({ gettone: await ac.prendiGettone(), ...corpo });
+  if (r.errore) throw new Error(ERRORI[r.errore] || r.errore);
+  return r;
+}
+const ERRORI = { accesso: 'Accesso scaduto: rientra con il tuo account.', attesa: 'La tua iscrizione è in attesa di approvazione.', bloccato: 'Questo account non è abilitato.', verifica: 'Prima conferma la tua email.' };
 // Iscrive chi non ha confermato l'email. Falso se il foglio vuole prima la conferma.
 export const iscrivi = async () => (await chiedi({ gettone: await ac.prendiGettone(), dal: Number.MAX_SAFE_INTEGER, pratiche: [] })).errore !== 'verifica';
 
@@ -62,6 +70,7 @@ export async function sincronizza(approva) {
     }
     dal = r.visto;
     try { localStorage.setItem(segno(), dal); } catch { /* la prossima volta rilegge tutto */ }
+    funzioni = r.funzioni || [];
     inAttesa = r.inAttesa || []; daConfermare = r.daConfermare || [];
     approva = undefined;
     if (invio.length < 50) return;

@@ -15,7 +15,7 @@ const SENZA_CONFERMA = true;
 const LIMITE = 45, PREAVVISO = 40;
 
 const TECNICHE = ['ID', 'Versione', 'Ricevuta', 'Eliminata', 'Dati']; // colonne nascoste
-const TIPI = ['impegno', 'profilo']; // il resto sono pratiche
+const TIPI = ['impegno', 'profilo', 'contatto']; // il resto sono pratiche
 const VISIBILI = ['Account', 'Ultima modifica'];
 
 /** Da eseguire una volta a mano: crea le schede e chiede le autorizzazioni. */
@@ -36,6 +36,7 @@ function prepara() {
   foglio_('Pratiche');
   foglio_('Impegni');
   foglio_('Turni');
+  foglio_('Contatti');
   cerca_('prova'); // fa chiedere a Google il permesso di contattare Firebase
   // Ogni mattina controlla le integrazioni in scadenza.
   if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'avvisi')) {
@@ -66,7 +67,7 @@ function avvisi() {
       const tecnico = !d.n_arrivate && d.n_tecnico !== 'no' && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(d.tec_mail || '') ? d.tec_mail : '';
       [['io', email], ['tecnico', tecnico]].forEach(([chi, a]) => {
         if (!a || gia.indexOf(chi) >= 0 || MailApp.getRemainingDailyQuota() < 1) return;
-        MailApp.sendEmail({ to: a, replyTo: email, name: 'Pratichine', subject: riga_('Integrazioni in scadenza, ' + nomePratica_(d)), body: lettera_(d, LIMITE - giorni, chi === 'tecnico') });
+        MailApp.sendEmail({ to: a, name: 'Pratichine', subject: riga_('Integrazioni in scadenza, ' + nomePratica_(d)), body: lettera_(d, LIMITE - giorni, chi === 'tecnico' ? referente_(email, d) : null) });
         gia.push(chi);
         memoria.setProperty(chiave, [d.n_dal].concat(gia).join('|'));
       });
@@ -81,14 +82,15 @@ function attesaIntegrazioni_(d) {
 }
 const riga_ = t => String(t).replace(/\s+/g, ' ').slice(0, 200);
 const nomePratica_ = d => riga_('pratica' + (d.numero ? ' n. ' + d.numero : ' di prevenzione incendi'));
-function lettera_(d, restano, tecnico) {
+// `referente` c'è solo nell'email al tecnico.
+function lettera_(d, restano, referente) {
   const limite = new Date(Date.parse(d.n_dal) + LIMITE * 864e5).toISOString().slice(0, 10).split('-').reverse().join('/');
   const ditta = riga_([d.prop_cognome, d.prop_nome].filter(Boolean).join(' ')), dove = riga_([d.via, d.civico, d.contrada, d.comune].filter(Boolean).join(' '));
   return ['Buongiorno,', '', `il ${limite} scade il termine di ${LIMITE} giorni per le integrazioni della ${nomePratica_(d)}${ditta ? ', ditta ' + ditta : ''}${dove ? ', ' + dove : ''}.`,
     restano > 1 ? `Mancano ${restano} giorni.` : restano === 1 ? 'Manca 1 giorno.' : 'Il termine scade oggi.', '']
     .concat(d.n_chieste ? ['Integrazioni richieste:', String(d.n_chieste).slice(0, 5000), ''] : [])
-    .concat(tecnico ? ['Se le hai già inviate, non tenere conto di questo messaggio.'] : [d.n_arrivate ? 'Risultano ricevute: resta da indicare l’esito finale.' : 'Non risultano ancora ricevute.'])
-    .concat(['', 'Messaggio automatico di Pratichine']).join('\n');
+    .concat(referente !== null ? ['Se le hai già inviate, non tenere conto di questo messaggio.'] : [d.n_arrivate ? 'Risultano ricevute: resta da indicare l’esito finale.' : 'Non risultano ancora ricevute.'])
+    .concat(['', referente !== null ? automatica_(referente) : 'Messaggio automatico di Pratichine']).join('\n');
 }
 
 function doGet() {
@@ -110,6 +112,10 @@ function gestisci_(c) {
   if (stato === 'in attesa') return { errore: 'attesa' };
   if (stato !== 'abilitato' && stato !== 'proprietario') return { errore: 'bloccato' };
 
+  if (c.verbale) return inviaVerbale_(c.verbale, email);
+  if (c.allegato) return allegato_(c.allegato, email);
+  if (c.piva) return impresa_(String(c.piva));
+
   const arrivo = Array.isArray(c.pratiche) ? c.pratiche : [];
   if (arrivo.length > 50) throw new Error('Troppe pratiche in un solo invio.');
   arrivo.forEach(p => {
@@ -121,18 +127,21 @@ function gestisci_(c) {
   const lucchetto = LockService.getScriptLock();
   lucchetto.waitLock(20000);
   try {
-    const schede = [apri_('Pratiche', email), apri_('Impegni', email), apri_('Turni', email)];
+    const schede = [apri_('Pratiche', email), apri_('Impegni', email), apri_('Turni', email), apri_('Contatti', email)];
     const ultimo = Math.max(...schede.map(f => f.ultimo)), ora = Math.max(Date.now(), ultimo + 1);
     const accettate = [], daMandare = new Set();
     arrivo.forEach(p => scrivi_(schede[TIPI.indexOf(p.tipo) + 1], p, email, ora, accettate, daMandare));
+    // Con un contatto se ne vanno anche i suoi documenti.
+    arrivo.filter(p => p.tipo === 'contatto' && p.eliminata && accettate.indexOf(p.id) >= 0).forEach(p => togliAllegati_(email, r => r.contatto === p.id));
 
     const dal = Number(c.dal) || 0, uscita = [], prese = new Set(accettate);
-    schede.forEach(f => f.righe.forEach((i, id) => {
+    // Le versioni vecchie del sito non conoscono i contatti: non si mandano.
+    schede.slice(0, c.contatti ? 4 : 3).forEach(f => f.righe.forEach((i, id) => {
       if (daMandare.has(id) || (Number(f.tab[i][f.col('Ricevuta')]) > dal && !prese.has(id))) uscita.push(JSON.parse(f.tab[i][f.col('Dati')]));
     }));
     SpreadsheetApp.flush();
     const attesa = mio ? utenti_().filter(u => u.stato === 'in attesa') : [];
-    return { inAttesa: attesa.map(u => u.email), daConfermare: attesa.filter(u => u.id).map(u => u.email), formato: 'pratichine', accettate: accettate, pratiche: uscita,
+    return { inAttesa: attesa.map(u => u.email), daConfermare: attesa.filter(u => u.id).map(u => u.email), formato: 'pratichine', funzioni: ['contatti', 'verbale'], accettate: accettate, pratiche: uscita,
       visto: Math.max(ultimo, accettate.length ? ora : 0) };
   } finally { lucchetto.releaseLock(); }
 }
@@ -172,6 +181,104 @@ function scrivi_(f, p, email, ora, accettate, daMandare) {
   tab[n] = valori;
   righe.set(p.id, n);
   accettate.push(p.id);
+}
+
+/** Verbale di revisione al destinatario scelto da chi lo ha firmato. Parte solo quando preme Invia. */
+function inviaVerbale_(v, email) {
+  const a = String(v.a || '').trim(), dati = String(v.pdf || '');
+  if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(a)) throw new Error('Indirizzo email non valido.');
+  if (dati.indexOf('JVBER') !== 0 || dati.length > 4e6) throw new Error('Il verbale non è un PDF valido.');
+  const f = apri_('Pratiche', email), i = f.righe.get(String(v.pratica));
+  if (i === undefined || f.tab[i][f.col('Eliminata')]) throw new Error('Pratica non trovata.');
+  const d = JSON.parse(f.tab[i][f.col('Dati')]).d;
+  if (!d.r_firma) throw new Error('Il verbale non è firmato.');
+  // Un limite al giorno per persona, per non consumare la quota di tutti.
+  const memoria = CacheService.getScriptCache(), chiave = 'verbali-' + Utilities.formatDate(new Date(), 'Europe/Rome', 'yyyyMMdd') + '-' + email, fatti = Number(memoria.get(chiave)) || 0;
+  if (fatti >= 20 || MailApp.getRemainingDailyQuota() < 2) throw new Error('Per oggi è stato raggiunto il limite di email. Scarica il verbale e invialo dalla tua posta.');
+  MailApp.sendEmail({ to: a, name: 'Pratichine', subject: riga_('Verbale di revisione, ' + nomePratica_(d)), body: letteraVerbale_(d, referente_(email, d)),
+    attachments: [Utilities.newBlob(Utilities.base64Decode(dati), 'application/pdf', riga_(v.nome || 'Verbale di revisione').replace(/[^\w. -]/g, '').slice(0, 100) + '.pdf')] });
+  memoria.put(chiave, String(fatti + 1), 21600);
+  return { inviato: a };
+}
+function letteraVerbale_(d, referente) {
+  const ditta = riga_([d.prop_cognome, d.prop_nome].filter(Boolean).join(' ')), dove = riga_([d.via, d.civico, d.contrada, d.comune].filter(Boolean).join(' '));
+  const limite = /^\d{4}-\d\d-\d\d$/.test(d.r_dal || '') ? new Date(Date.parse(d.r_dal) + LIMITE * 864e5).toISOString().slice(0, 10).split('-').reverse().join('/') : '';
+  return ['Buongiorno,', '', `in allegato il verbale di revisione della ${nomePratica_(d)}${ditta ? ', ditta ' + ditta : ''}${dove ? ', ' + dove : ''}.`, '']
+    .concat(d.r_chieste ? ['Integrazioni richieste:', String(d.r_chieste).slice(0, 5000), ''] : [])
+    .concat(limite ? [`Il termine è di ${LIMITE} giorni, fino al ${limite}.`, ''] : [])
+    .concat([automatica_(referente)]).join('\n');
+}
+const automatica_ = referente => 'Mail automatica, non rispondere a questa mail. Contattare il referente della pratica' + (referente ? ': ' + referente : '') + '.';
+// Qualifica, cognome, nome e mail istituzionale dal profilo di chi segue la pratica. La mail di accesso non si mostra mai.
+// Senza nome nel profilo vale quello con cui ha firmato.
+function referente_(email, d) {
+  const f = apri_('Turni', email), i = [...f.righe.values()][0];
+  let p = {};
+  try { p = JSON.parse(f.tab[i][f.col('Dati')]).d || {}; } catch (x) { /* profilo non compilato */ }
+  return riga_([p.qualifica, [p.cognome, p.nome].filter(Boolean).join(' ') || d.r_nome || d.f_nome].filter(Boolean).join(' ') + (p.mail ? ', ' + p.mail : ''));
+}
+
+/**
+ * Documenti dei contatti (carta d'identità, tessera). Arrivano già cifrati dal sito: nel foglio c'è solo il testo cifrato,
+ * la chiave sta nelle proprietà dello script. Tolta la chiave, non si leggono più nemmeno dalla cronologia del foglio.
+ */
+const PEZZO = 45000, MASSIMO_ALLEGATO = 2200000, PER_CONTATTO = 6;
+function fogliAllegati_() {
+  const f = SpreadsheetApp.getActiveSpreadsheet();
+  let s = f.getSheetByName('Allegati');
+  if (!s) {
+    s = f.insertSheet('Allegati');
+    s.getRange(1, 1, 1, 5).setValues([['ID', 'Account', 'Contatto', 'Pezzi', 'Documento cifrato']]).setFontWeight('bold');
+    s.setFrozenRows(1);
+    s.hideSheet();
+  }
+  return s;
+}
+const righeAllegati_ = s => s.getRange(1, 1, s.getLastRow(), 4).getValues().slice(1).map((r, i) => ({ riga: i + 2, id: String(r[0]), email: String(r[1]).toLowerCase(), contatto: String(r[2]), pezzi: Number(r[3]) }));
+function togliAllegati_(email, quali) {
+  const s = fogliAllegati_();
+  righeAllegati_(s).filter(r => r.email === email && quali(r)).reverse().forEach(r => {
+    PropertiesService.getScriptProperties().deleteProperty('allegato-' + r.id);
+    s.deleteRow(r.riga);
+  });
+}
+function allegato_(c, email) {
+  const id = String(c.id || '');
+  if (!/^[\w-]{8,64}$/.test(id)) throw new Error('Documento non valido.');
+  const lucchetto = LockService.getScriptLock();
+  lucchetto.waitLock(20000);
+  try {
+    const s = fogliAllegati_(), tutti = righeAllegati_(s), mio = tutti.find(r => r.id === id && r.email === email), chiavi = PropertiesService.getScriptProperties();
+    if (c.azione === 'leggi') {
+      if (!mio) throw new Error('Documento non trovato.');
+      return { dati: s.getRange(mio.riga, 5, 1, mio.pezzi).getValues()[0].join(''), chiave: chiavi.getProperty('allegato-' + id) };
+    }
+    if (c.azione === 'togli') { togliAllegati_(email, r => r.id === id); return { tolto: id }; }
+    if (c.azione !== 'metti') throw new Error('Richiesta non valida.');
+    const dati = String(c.dati || ''), chiave = String(c.chiave || ''), contatto = String(c.contatto || '');
+    if (!/^[\w-]{8,64}$/.test(contatto) || !/^[A-Za-z0-9+\/=]{40,60}$/.test(chiave) || !/^[A-Za-z0-9+\/]+=*$/.test(dati) || dati.length > MASSIMO_ALLEGATO) throw new Error('Documento non valido o troppo grande.');
+    if (tutti.some(r => r.id === id)) throw new Error('Documento già presente.');
+    if (tutti.filter(r => r.email === email && r.contatto === contatto).length >= PER_CONTATTO) throw new Error(`Al massimo ${PER_CONTATTO} documenti per contatto.`);
+    const pezzi = [];
+    for (let i = 0; i < dati.length; i += PEZZO) pezzi.push(testo_(dati.slice(i, i + PEZZO)));
+    const n = s.getLastRow() + 1, largo = 4 + pezzi.length;
+    if (s.getMaxRows() < n) s.insertRowAfter(s.getMaxRows());
+    while (s.getMaxColumns() < largo) s.insertColumnAfter(s.getMaxColumns());
+    chiavi.setProperty('allegato-' + id, chiave);
+    s.getRange(n, 1, 1, largo).setValues([[testo_(id), testo_(email), testo_(contatto), pezzi.length].concat(pezzi)]);
+    SpreadsheetApp.flush();
+    return { messo: id };
+  } finally { lucchetto.releaseLock(); }
+}
+
+/** Nome e indirizzo di un'impresa dalla partita IVA, dal servizio VIES della Commissione europea. */
+function impresa_(piva) {
+  if (!/^\d{11}$/.test(piva)) throw new Error('La partita IVA ha 11 cifre.');
+  const r = UrlFetchApp.fetch('https://ec.europa.eu/taxation_customs/vies/rest-api/ms/IT/vat/' + piva, { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('Il servizio europeo delle partite IVA non risponde. Riprova tra poco.');
+  const j = JSON.parse(r.getContentText()), pulito = t => t && t !== '---' ? String(t).trim().slice(0, 300) : '';
+  if (j.isValid !== true && j.userError && j.userError !== 'INVALID') throw new Error('Il servizio europeo delle partite IVA è occupato. Riprova tra poco.');
+  return { trovata: j.isValid === true, nome: pulito(j.name), indirizzo: pulito(j.address) };
 }
 
 // Con l'apostrofo il foglio tiene il valore come testo: niente formule, niente zeri persi.
