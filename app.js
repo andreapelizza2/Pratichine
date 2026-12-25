@@ -221,12 +221,20 @@ function inviaTraPoco() {
   if (fg.collegato()) { clearTimeout(attesaInvio); attesaInvio = setTimeout(() => sincronizza(true), 4000); }
 }
 addEventListener('pagehide', salvaOra);
-document.addEventListener('visibilitychange', () => document.hidden && salvaOra());
+document.addEventListener('visibilitychange', () => document.hidden ? salvaOra() : riprendi());
+// L'app e il sito restano aperti per ore: quando si torna qui si legge quello che è stato scritto da un altro dispositivo.
+let riletto = Date.now();
+function riprendi() {
+  if (cornice || document.hidden || !conto || !fg.collegato() || Date.now() - riletto < 15000) return;
+  riletto = Date.now(); sincronizza(true);
+}
+for (const e of ['focus', 'online', 'pageshow']) addEventListener(e, riprendi);
 
 function statoTesto() {
   if (!st.persistente) return 'Non salvato: memoria del browser non disponibile';
   if (attesa) return 'Salvataggio…';
   if (!conto) return 'Salvato solo su questo dispositivo';
+  if (!fg.collegato()) return 'Accesso scaduto: rientra dall’area personale per aggiornare';
   const n = st.daSincronizzare().length;
   return n ? `Salvato qui, ${n === 1 ? '1 modifica' : n + ' modifiche'} da inviare al foglio` : 'Sincronizzato con il foglio Google';
 }
@@ -398,6 +406,7 @@ function righeContatti() {
 function disegnaContatti() {
   const persone = rotta() === 'persone', nuovo = () => ru.modifica(attrezzi(), null, { genere: persone ? 'persona' : 'ditta', ...(persone ? { cognome: ru.cerca(cercaContatto).length ? '' : cercaContatto } : { cerca: cercaContatto }) });
   vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Contatti'), h('p', null, persone ? 'Le persone che salvi qui le vedi solo tu.' : 'Le ditte sono comuni a tutti gli utenti abilitati. Quello che aggiungi o correggi lo vedi solo tu.'),
+    h('p', { class: 'stato muto' }, statoTesto()),
     linguette(persone ? 'persone' : 'contatti', [['contatti', 'Ditte'], ['persone', 'Persone fisiche']], 'Contatti'),
     h('div', { class: 'conbott cercacontatti' }, h('input', { id: 'cerca-contatti', type: 'search', 'aria-label': 'Cerca nei contatti', placeholder: 'Cerca nome, telefono, comune', value: cercaContatto, oninput: e => { cercaContatto = e.target.value; righeContatti(); } }),
       bott(persone ? 'Nuova persona' : 'Nuova ditta', nuovo, 'primo')), h('div', { id: 'rubrica' })));
@@ -1681,7 +1690,7 @@ function disegna() {
   else disegnaElenco();
   for (const a of document.querySelectorAll('nav a')) a.hash.slice(1) === (['area', 'calendario'].includes(r) ? 'calendario' : ['accesso', 'itinerario', 'contatti'].includes(r) ? r : r === 'persone' ? 'contatti' : 'elenco') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
 }
-addEventListener('hashchange', async () => { await salvaOra(); disegna(); scrollTo(0, 0); vista.focus({ preventScroll: true }); });
+addEventListener('hashchange', async () => { await salvaOra(); disegna(); riprendi(); scrollTo(0, 0); vista.focus({ preventScroll: true }); });
 
 if (NUOVO_INDIRIZZO) $('testata').after(h('aside', { id: 'trasloco' }, h('span', null, h('b', null, 'Pratichine ha cambiato indirizzo. '), 'Le pratiche salvate nel foglio sono già di là: entra con la stessa email e password.', ponte.app ? ' Installa anche la nuova app.' : ''),
   h('a', { class: 'bott', href: NUOVO_INDIRIZZO }, 'Vai al nuovo sito')));
