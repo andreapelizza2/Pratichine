@@ -1,6 +1,6 @@
 // Sedi dei Vigili del fuoco per provincia, da FireOps (db/sedi, solo quelle convalidate, 23/12/2026): nome, latitudine, longitudine.
 // Tolti i doppioni di FireOps (25/12/2026): stesso nome e stesso posto, una riga sola. Permanenti e volontari nello stesso edificio restano distinti.
-// Malpensa, Sarentino, Acri e Cagliari Molo Dogana: una sede sola, scelta sulle fonti ufficiali (vigilfuoco.it, per Sarentino il nuovo centro di protezione civile).
+// Malpensa e Sarentino hanno due posizioni convalidate, Acri due sedi nello stesso posto: restano tutte. Cagliari Molo Dogana era lo stesso distaccamento inserito due volte.
 // Solo nomi e posizioni delle sedi. Dati di partenza © OpenStreetMap, licenza ODbL.
 import { provinceDi } from './comuni.js';
 
@@ -446,6 +446,7 @@ Distaccamento volontario di Santa Maria|46.74386|12.20307
 Distaccamento volontario di Santa Valburga|46.54806|11.00628
 Distaccamento volontario di Santo Stefano|46.77001|11.92338
 Distaccamento volontario di Sarentino|46.63492|11.35880
+Distaccamento volontario di Sarentino, Piazza Gries|46.64175|11.35638
 Distaccamento volontario di Sarnes|46.68634|11.64798
 Distaccamento volontario di Scaleres|46.73997|11.59586
 Distaccamento volontario di Scena|46.68803|11.18946
@@ -606,7 +607,8 @@ Distaccamento di Rende|39.34777|16.23661
 Distaccamento di San Giovanni in Fiore|39.26625|16.68209
 Distaccamento di Scalea|39.80045|15.79521
 Distaccamento volontario di Trebisacce|39.88141|16.54606
-Presidio rurale di Acri|39.50071|16.40514`,
+Presidio rurale di Acri|39.50071|16.40514
+Distaccamento volontario di Acri|39.50064|16.40508`,
   CT: `Sede centrale di Catania|37.51562|15.07575
 Distaccamento aeroportuale di Catania|37.47015|15.06101
 Distaccamento Cittadino Catania Nord|37.54325|15.04730
@@ -1392,6 +1394,7 @@ Polo Didattico Scuola Provinciale Antincendi di Trento|45.85174|11.01663
 Reparto volo di Trento|46.02733|11.12667`,
   TO: `Sede centrale di Torino|45.08844|7.64937
 Direzione regionale Piemonte|45.05187|7.62024
+Nucleo telecomunicazioni di Piemonte|45.05174|7.62049
 Distaccamento aeroportuale di Torino Caselle|45.20581|7.64627
 Distaccamento di Chieri|45.01399|7.83389
 Distaccamento di Grugliasco|45.05133|7.62013
@@ -1496,7 +1499,8 @@ Vigili del fuoco -Distaccamento di Pontebba|46.50971|13.34425`,
 Sede centrale di Saronno|45.62436|9.01736
 Sede centrale di Somma Lombardo|45.68168|8.72048
 Sede centrale di Varese|45.83560|8.81954
-Distaccamento aeroportuale di Malpensa|45.62724|8.72814
+Distaccamento aeroportuale di Malpensa, tra le piste|45.62724|8.72814
+Distaccamento aeroportuale di Malpensa, a sud del Terminal 1|45.61954|8.71730
 Distaccamento di Ispra|45.80965|8.62340
 Distaccamento di Luino|45.99371|8.73336
 Distaccamento volontario di Gallarate|45.64178|8.78478

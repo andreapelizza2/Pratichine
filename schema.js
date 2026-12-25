@@ -170,7 +170,7 @@ export const SEZIONI = [
 
   { id: 'integrazioni', passo: 4, titolo: 'Integrazioni', gruppi: [
     { titolo: 'Richiesta', campi: [
-      { k: 'n_chieste', l: 'Cosa si chiede, una voce per riga', t: 'area', w: 4 },
+      { k: 'n_chieste', l: 'Cosa si chiede', col: 'Integrazioni - Richiesta - Cosa si chiede, una voce per riga', t: 'area', voci: true, w: 4 },
       { k: 'n_dal', l: 'Chieste il', t: 'date', w: 2 }, { k: 'n_arrivate', l: 'Ricevute il', t: 'date', w: 2 } ] },
     { su: 'scadenza', campi: [sn('n_tecnico', 'Avvisa anche il tecnico delegato')] } ] },
 

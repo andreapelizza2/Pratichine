@@ -798,6 +798,7 @@ function campo(c) {
       ? h('div', { class: 'condata' }, h('input', { type: 'date', id: id + '_data', 'aria-label': c.l + ', data', value: aperta.d[c.k + '_data'] || '', oninput: e => modifica(c.k + '_data', e.target.value) }), scelte(c, id))
       : scelte(c, id),
     c.k === 's_copritorrino' && h('p', { class: 'sugg', id: 'sugg' }, 'Copritorrino in metallo: occhio agli equipotenziali.'));
+  if (c.voci) return vociUnaAllaVolta(c, id, cls);
   const val = aperta.d[c.k] || '', oninput = e => modifica(c.k, e.target.value.trim());
   const el = c.t === 'area' ? h('textarea', { id, oninput }, val)
     : h('input', { id, oninput, value: val, placeholder: c.ph, autocomplete: 'off', type: c.t === 'num' ? 'text' : c.t, inputmode: c.t === 'num' ? 'decimal' : null });
@@ -806,6 +807,32 @@ function campo(c) {
   return h('div', { class: cls }, h('label', { for: id }, c.l), c.gps ? h('div', { class: 'conbott' }, el,
     !cornice && bott('Usa la mia posizione', () => posizione(el)), !cornice && bott('Scegli sulla mappa', () => scegliPunto(el)), bott('Apri in Google Maps', () => mappa(el.value))) : el,
     c.gps && !cornice && h('div', { id: 'da-punto', class: 'muto', role: 'status', tabindex: -1 }));
+}
+// Elenco scritto una voce alla volta. Nella pratica resta un testo solo, una voce per riga.
+function vociUnaAllaVolta(c, id, cls) {
+  const ul = h('ul', { class: 'voci' });
+  const salva = () => modifica(c.k, [...ul.querySelectorAll('textarea')].map(e => e.value.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n'));
+  const numera = () => [...ul.children].forEach((li, i) => { li.firstChild.setAttribute('aria-label', `Voce ${i + 1}`); li.lastChild.setAttribute('aria-label', `Elimina la voce ${i + 1}`); });
+  const alta = e => { e.style.height = 'auto'; if (e.scrollHeight) e.style.height = e.scrollHeight + 2 + 'px'; };
+  const voce = t => {
+    const e = h('textarea', { rows: 1, oninput: () => { alta(e); salva(); }, onkeydown: k => { if (k.key === 'Enter' && !k.isComposing) { k.preventDefault(); if (e.value.trim()) nuova(li); } } }, t);
+    const li = h('li', null, e, h('button', { type: 'button', class: 'testo', 'data-modifica': true, onclick: () => { li.remove(); numera(); salva(); $(id).focus(); } }, 'Elimina'));
+    return li;
+  };
+  // Si aggiunge in fondo, oppure subito dopo la voce in cui si preme Invio. Una voce ancora vuota si riusa.
+  const nuova = dopo => {
+    const vuota = [...ul.querySelectorAll('textarea')].find(e => !e.value.trim());
+    if (vuota) return vuota.focus();
+    const li = voce('');
+    if (dopo) dopo.after(li); else ul.append(li);
+    numera(); alta(li.firstChild); li.firstChild.focus();
+  };
+  ul.append(...elencoRighe(aperta.d[c.k]).map(voce)); numera();
+  // Alla prima comparsa e quando cambia la larghezza, per esempio ruotando il telefono.
+  let largo = 0;
+  new ResizeObserver(() => { if (ul.clientWidth !== largo) { largo = ul.clientWidth; ul.querySelectorAll('textarea').forEach(alta); } }).observe(ul);
+  return h('div', { class: cls, role: 'group', 'aria-labelledby': id + '-eti' }, h('span', { class: 'eti', id: id + '-eti' }, c.l), ul,
+    h('button', { type: 'button', id, 'data-modifica': true, onclick: () => nuova() }, '+ Aggiungi voce'));
 }
 // Le integrazioni partono da quello che manca: documenti segnati "No" e note rosse non a posto.
 function proponiRichiesta() {
@@ -1126,17 +1153,33 @@ function conclusione() {
   if (d.f_firma) return h('div', null, ...firmato(d, 'f'), lista, h('div', { class: 'azioni' }, pdf, archivia));
   if (d.conclusa || !pronta) return h('div', null, !d.conclusa && h('p', null, senzaCommento(d) ? 'Prima di firmare scrivi il commento sull’esito non idoneo.' : 'Il documento conclusivo si firma quando c’è l’esito finale, idoneo o non idoneo.'),
     lista, h('div', { class: 'azioni' }, pdf, archivia));
-  return h('div', null, lista, ...firmabile(d.f_nome, 'Firma il documento', dati => {
+  return h('div', null, lista, ...firmabile('f', 'Firma il documento', dati => {
     for (const [k, v] of Object.entries(dati)) if (k !== 'mail') modifica('f_' + k, v);
     disegnaScheda();
     avviso('Documento firmato.');
   }), h('p', { class: 'muto' }, 'È una firma grafica, non una firma digitale. Dopo la firma la pratica non si modifica più, a meno di togliere la firma.'), h('div', { class: 'azioni' }, pdf, archivia));
 }
 const mioNome = () => { const p = st.profilo(); return [p.nome, p.cognome].filter(Boolean).join(' '); };
+// La firma si mette dopo la visita: il luogo è il comune in cui si trova l'impianto. Vale il punto convalidato sul posto, poi quello
+// della pratica; senza punto resta il comune della pratica. Non tocca quello che si scrive a mano.
+async function luogoImpianto(el, nota) {
+  const d = aperta.d, qui = impiantoDi(d) === GPL && leggiPunto(d.s_pos), punto = qui || leggiPunto(d.coordinate);
+  let scritto = false;
+  el.addEventListener('input', () => { scritto = true; nota.textContent = ''; });
+  if (!punto || cornice) return;
+  let t;
+  try { t = await (await import('./indirizzo.js')).trova(punto); } catch { /* senza rete vale il comune della pratica */ }
+  if (!t?.comune || scritto || !el.isConnected) return;
+  el.value = t.comune;
+  nota.replaceChildren(qui ? 'Luogo preso dalla posizione convalidata del bombolone, puoi correggerlo. Dati ' : 'Luogo preso dal punto della pratica, puoi correggerlo. Dati ', h('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, '© OpenStreetMap'));
+}
 // Riquadro della firma: passa nome, ruolo, luogo, data e tratti a chi lo usa.
-function firmabile(gia, pulsante, fatto) {
+function firmabile(k, pulsante, fatto) {
+  const d = aperta.d, gia = d[k + '_luogo'], mio = d[k + '_nome'] || mioNome();
   const casella = (id, eti, v) => h('div', { class: 'campo w2' }, h('label', { for: id }, eti), h('input', { id, value: v, maxlength: 200, autocomplete: 'off' }));
-  const tela = lavagna(), errore = h('p', { class: 'manca', role: 'alert' }), prima = st.vive().filter(p => p.d.f_nome).sort((a, b) => b.agg - a.agg)[0]?.d.f_nome;
+  const tela = lavagna(), errore = h('p', { class: 'manca', role: 'alert' });
+  const nota = h('p', { class: 'muto', role: 'status' }), dove = casella('f-luogo', 'Luogo', gia || d.comune || '');
+  if (!gia) luogoImpianto(dove.lastChild, nota);
   const firmaOra = () => {
     const chi = $('f-nome').value.trim(), dove = $('f-luogo').value.trim();
     errore.textContent = !chi ? 'Scrivi nome e cognome.' : !dove ? 'Scrivi il luogo.' : tela.leggi().length < 40 ? 'Firma nel riquadro.' : '';
@@ -1144,7 +1187,8 @@ function firmabile(gia, pulsante, fatto) {
     const { qualifica, comando, mail } = st.profilo();
     fatto({ nome: chi, luogo: dove, ruolo: [qualifica, comando && 'Comando di ' + comando].filter(Boolean).join(', '), quando: adesso(), firma: tela.leggi(), mail });
   };
-  return [h('div', { class: 'griglia' }, casella('f-nome', 'Nome e cognome', gia || mioNome() || prima || ''), casella('f-luogo', 'Luogo', aperta.d.comune || '')),
+  return [h('div', { class: 'griglia' }, casella('f-nome', 'Nome e cognome', mio), dove), nota,
+    !mio && h('p', { class: 'muto' }, 'Scrivi cognome e nome in ', h('a', { href: '#area' }, 'Area personale'), ': la prossima volta li trovi già qui.'),
     h('p', { class: 'invito' }, 'Firma qui sotto con il dito o con il mouse. Data e ora si aggiungono da sole.'), h('div', { class: 'foglio' }, tela.e), errore,
     h('div', { class: 'azioni' }, bott(pulsante, firmaOra, 'primo'), bott('Cancella e rifai', tela.pulisci))];
 }
@@ -1163,10 +1207,13 @@ function verbale() {
   }, d.r_firma ? 'primo' : null);
   if (!d.r_firma) {
     if (bloccata(d)) return h('p', null, 'Il verbale non è stato firmato.');
-    return h('div', null, h('p', null, `Il verbale riporta i dati della pratica, le integrazioni richieste e il termine di ${LIMITE} giorni. Se non scrivi la data della richiesta, vale quella della firma.`),
-      h('div', { class: 'griglia' }, nel('n_chieste'), nel('n_dal'), nel('r_note')), ...firmabile(d.r_nome, 'Firma il verbale', dati => {
+    // Oggi è solo proposto: la data si salva firmando o cambiandola, perché da lì partono il termine e gli avvisi.
+    const dal = nel('n_dal'), giorno = dal.querySelector('input');
+    giorno.value ||= oggi();
+    return h('div', null, h('p', null, `Il verbale riporta i dati della pratica, le integrazioni richieste e il termine di ${LIMITE} giorni. Il termine parte dalla data “Chieste il”, che si salva quando firmi.`),
+      h('div', { class: 'griglia' }, nel('n_chieste'), dal, nel('r_note')), ...firmabile('r', 'Firma il verbale', dati => {
         if (!aperta.d.n_chieste) { avviso('Scrivi prima cosa si chiede.'); return $('c-n_chieste').focus(); }
-        if (!aperta.d.n_dal) modifica('n_dal', oggi());
+        if (!aperta.d.n_dal) modifica('n_dal', giorno.value || oggi());
         for (const [k, v] of Object.entries(dati)) modifica('r_' + k, v);
         modifica('r_chieste', aperta.d.n_chieste); modifica('r_dal', aperta.d.n_dal); modifica('r_inviato', '');
         apriSezione('verbale');
