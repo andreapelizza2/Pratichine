@@ -298,6 +298,28 @@ export const QUALIFICHE = [
   ['Volontari', ['Vigile del fuoco volontario', 'Capo squadra volontario', 'Capo reparto volontario', 'Funzionario tecnico antincendi volontario']],
   ['Qualifiche precedenti', ['Operatore', 'Operatore esperto', 'Assistente', 'Capo reparto', 'Ispettore antincendi esperto', 'Ispettore antincendi coordinatore', 'Vice direttore']],
 ];
+// Contatti: ditte e persone fisiche della propria rubrica.
+export const DOCUMENTI_CONTATTO = ['Carta d’identità', 'Tessera di riconoscimento', 'Altro documento'];
+export const nomeContatto = d => d.genere === 'persona' ? [d.cognome, d.nome].filter(Boolean).join(' ') : d.nome || '';
+// L'indirizzo di un sito, solo http o https. Senza prefisso si usa https.
+export function sito(v) {
+  try {
+    const u = new URL(/^https?:\/\//i.test(v) ? v : 'https://' + v);
+    return /^https?:$/.test(u.protocol) && /\.[a-z]{2,}$/i.test(u.hostname) && !u.username ? u.href.slice(0, 300) : '';
+  } catch { return ''; }
+}
+export function pulisciContatto(d) {
+  const t = (k, n = 200) => typeof d?.[k] === 'string' ? d[k].slice(0, n) : '', persona = d?.genere === 'persona', out = { genere: persona ? 'persona' : 'ditta' };
+  for (const k of persona ? ['cognome', 'nome', 'ruolo'] : ['nome', 'referente']) out[k] = t(k);
+  if (!persona && /^\d{11}$/.test(d?.piva)) out.piva = d.piva;
+  for (const k of ['tel', 'indirizzo']) out[k] = t(k);
+  for (const k of ['mail', 'pec']) if (EMAIL.test(t(k))) out[k] = t(k);
+  out.web = d?.web ? sito(t('web', 300)) : '';
+  out.note = t('note', 2000);
+  out.allegati = (Array.isArray(d?.allegati) ? d.allegati : []).filter(a => /^[\w-]{8,64}$/.test(a?.id)).slice(0, 6)
+    .map(a => ({ id: a.id, tipo: DOCUMENTI_CONTATTO.includes(a.tipo) ? a.tipo : DOCUMENTI_CONTATTO[2], mime: a.mime === 'application/pdf' ? a.mime : 'image/jpeg', byte: Number(a.byte) || 0, nome: typeof a.nome === 'string' ? a.nome.slice(0, 100) : '' }));
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v.length));
+}
 export const TURNI = ['A', 'B', 'C', 'D', 'G'];
 export const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 export const pulisciProfilo = d => {

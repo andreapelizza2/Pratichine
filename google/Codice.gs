@@ -29,7 +29,7 @@ function prepara() {
     u.setFrozenRows(1);
     u.setColumnWidth(1, 320);
   }
-  u.getRange(1, 1, 1, 3).setValues([['Email', 'Stato (proprietario, abilitato, in attesa, bloccato)', 'ID accesso (email non confermata)']]);
+  u.getRange(1, 1, 1, 5).setValues([['Email', 'Stato (proprietario, abilitato, in attesa, bloccato)', 'ID accesso (email non confermata)', 'Cambio mail richiesto', 'ID del nuovo accesso']]);
   // Anche dopo un cambio di proprietario
   const riga = utenti_().findIndex(r => r.email === io);
   if (riga < 0) aggiungiUtente_(io, 'proprietario'); else u.getRange(riga + 2, 2).setValue('proprietario');
@@ -107,11 +107,19 @@ function doPost(e) {
 function gestisci_(c) {
   const chi = chi_(String(c.gettone || ''));
   if (!chi) return { errore: 'accesso' };
+  const cambio = utenti_().find(u => u.nuova && (u.email === chi.email || u.nuova.replace('>', '') === chi.email));
+  if (cambio) {
+    const nuovo = cambio.nuova === chi.email && cambio.idNuovo === chi.id;
+    if (nuovo && !chi.verificata) return { errore: 'cambio' };
+    if (nuovo || cambio.nuova[0] === '>') sposta_(cambio.email, true, nuovo);
+  }
   const email = chi.email, stato = chi.verificata ? stato_(email) : senzaConferma_(chi);
   if (!stato) return { errore: 'verifica' };
+  if (stato === 'spostato') return { errore: 'spostata' };
   if (stato === 'in attesa') return { errore: 'attesa' };
   if (stato !== 'abilitato' && stato !== 'proprietario') return { errore: 'bloccato' };
 
+  if (c.cambio) return cambio_(c, email);
   if (c.verbale) return inviaVerbale_(c.verbale, email);
   if (c.allegato) return allegato_(c.allegato, email);
   if (c.piva) return impresa_(String(c.piva));
@@ -123,7 +131,8 @@ function gestisci_(c) {
   });
 
   const mio = stato === 'proprietario'; // approva gli iscritti
-  if (mio && c.approva) approva_(String(c.approva.email).toLowerCase(), c.approva.si === true);
+  if (mio && c.approva && c.approva.cambio) approvaCambio_(String(c.approva.email).toLowerCase(), c.approva.si === true);
+  else if (mio && c.approva) approva_(String(c.approva.email).toLowerCase(), c.approva.si === true);
   const lucchetto = LockService.getScriptLock();
   lucchetto.waitLock(20000);
   try {
@@ -141,7 +150,9 @@ function gestisci_(c) {
     }));
     SpreadsheetApp.flush();
     const attesa = mio ? utenti_().filter(u => u.stato === 'in attesa') : [];
-    return { inAttesa: attesa.map(u => u.email), daConfermare: attesa.filter(u => u.id).map(u => u.email), formato: 'pratichine', funzioni: ['contatti', 'verbale'], accettate: accettate, pratiche: uscita,
+    const tutti = mio ? utenti_() : [];
+    return { cambio: (utenti_().find(u => u.email === email) || {}).nuova || '', cambi: tutti.filter(u => u.nuova && u.nuova[0] !== '>' && u.stato === 'abilitato').map(u => ({ da: u.email, a: u.nuova })),
+      inAttesa: attesa.map(u => u.email), daConfermare: attesa.filter(u => u.id).map(u => u.email), formato: 'pratichine', funzioni: ['contatti', 'verbale', 'cambio'], accettate: accettate, pratiche: uscita,
       visto: Math.max(ultimo, accettate.length ? ora : 0) };
   } finally { lucchetto.releaseLock(); }
 }
@@ -181,6 +192,60 @@ function scrivi_(f, p, email, ora, accettate, daMandare) {
   tab[n] = valori;
   righe.set(p.id, n);
   accettate.push(p.id);
+}
+
+/**
+ * Cambio della mail di accesso. La persona crea il nuovo accesso dal sito e dimostra qui di avere tutti e due.
+ * Il passaggio si completa quando entra con la nuova mail confermata, oppure quando lo approva il proprietario.
+ * Il ruolo di proprietario passa solo a una mail confermata.
+ */
+function cambio_(c, email) {
+  const riga = utenti_().findIndex(u => u.email === email) + 2, u = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Utenti');
+  if (riga < 2) throw new Error('Utente non trovato.');
+  if (c.cambio.azione === 'annulla') { if (utenti_()[riga - 2].nuova[0] !== '>') u.getRange(riga, 4, 1, 2).setValues([['', '']]); return { annullato: true }; }
+  const io = leggiChi_(String(c.gettone)), nuovo = /^[\w-]+\.[\w-]+\.[\w-]+$/.test(c.cambio.nuovo) ? leggiChi_(c.cambio.nuovo) : null;
+  if (!io || io.email !== email || Date.now() - io.entrato > 600000) throw new Error('Scrivi di nuovo la password per confermare.');
+  if (!nuovo || nuovo.email === email) throw new Error('Il nuovo accesso non è valido.');
+  const gia = utenti_().find(x => x.email === nuovo.email), altro = utenti_().find(x => x.nuova.replace('>', '') === nuovo.email && x.email !== email);
+  if (altro || (gia && gia.stato !== 'in attesa' && gia.stato !== 'spostato')) throw new Error('Questa mail è già usata da un altro account.');
+  u.getRange(riga, 4, 1, 2).setValues([[testo_(nuovo.email), testo_(nuovo.id)]]);
+  return { cambio: nuovo.email };
+}
+function approvaCambio_(email, si) {
+  const i = utenti_().findIndex(u => u.email === email && u.nuova && u.stato === 'abilitato');
+  if (i < 0) return;
+  if (si) sposta_(email, false, true);
+  else SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Utenti').getRange(i + 2, 4, 1, 2).setValues([['', '']]);
+}
+// Il segno ">" davanti alla nuova mail dice che lo spostamento è deciso: se si interrompe, riparte alla richiesta successiva.
+function sposta_(email, verificata, decidi) {
+  const lucchetto = LockService.getScriptLock();
+  lucchetto.waitLock(20000);
+  try {
+    const f = SpreadsheetApp.getActiveSpreadsheet(), u = f.getSheetByName('Utenti'), i = utenti_().findIndex(x => x.email === email && x.nuova);
+    if (i < 0) return;
+    let io = utenti_()[i];
+    if (io.nuova[0] !== '>') {
+      if (!decidi || (io.stato === 'proprietario' && !verificata)) return;
+      u.getRange(i + 2, 4, 1, 2).setValues([[testo_('>' + io.nuova), verificata ? '' : testo_(io.idNuovo)]]);
+      SpreadsheetApp.flush();
+      io = utenti_()[i];
+    }
+    const nuova = io.nuova.slice(1);
+    ['Pratiche', 'Impegni', 'Turni', 'Contatti', 'Allegati'].forEach(nome => {
+      const s = f.getSheetByName(nome), righe = s ? s.getLastRow() - 1 : 0;
+      if (righe < 1) return;
+      const col = s.getRange(1, 1, 1, 10).getValues()[0].map(String).indexOf('Account') + 1, zona = s.getRange(2, col, righe, 1), v = zona.getValues();
+      if (v.some(r => String(r[0]).toLowerCase() === email)) zona.setValues(v.map(r => [testo_(String(r[0]).toLowerCase() === email ? nuova : r[0])]));
+    });
+    SpreadsheetApp.flush();
+    u.getRange(i + 2, 1, 1, 5).setValues([[testo_(nuova), io.stato, testo_(io.idNuovo), '', '']]);
+    aggiungiUtente_(email, 'spostato', io.id);
+    // Una vecchia iscrizione con la nuova mail non serve più.
+    const tutti = utenti_();
+    for (let k = tutti.length - 1; k >= 0; k--) if (tutti[k].email === nuova && k !== i) u.deleteRow(k + 2);
+    SpreadsheetApp.flush();
+  } finally { lucchetto.releaseLock(); }
 }
 
 /** Verbale di revisione al destinatario scelto da chi lo ha firmato. Parte solo quando preme Invia. */
@@ -299,11 +364,12 @@ function foglio_(nome) {
   return s;
 }
 
-// Scheda Utenti: email, stato e, per chi non ha confermato l'email, l'ID del suo accesso.
+// Scheda Utenti: email, stato e, per chi non ha confermato l'email, l'ID del suo accesso. Le altre due colonne servono al cambio di mail.
 // Un'email scritta a mano senza stato vale come abilitata.
 function utenti_() {
   return SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Utenti').getDataRange().getValues().slice(1)
-    .map(r => ({ email: String(r[0]).trim().toLowerCase(), stato: String(r[1] || '').trim().toLowerCase() || 'abilitato', id: String(r[2] || '').trim() }));
+    .map(r => ({ email: String(r[0]).trim().toLowerCase(), stato: String(r[1] || '').trim().toLowerCase() || 'abilitato', id: String(r[2] || '').trim(),
+      nuova: String(r[3] || '').trim().toLowerCase(), idNuovo: String(r[4] || '').trim() }));
 }
 
 // Senza conferma l'email potrebbe essere di un altro: vale solo l'accesso che il proprietario ha approvato,
@@ -347,14 +413,17 @@ function chi_(gettone) {
   if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(gettone)) return null;
   const chiave = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, gettone));
   const memoria = CacheService.getScriptCache(), nota = memoria.get(chiave);
-  if (nota) return { email: nota, verificata: true };
+  if (nota && nota[0] === '{') return JSON.parse(nota);
+  const chi = leggiChi_(gettone);
+  if (chi && chi.verificata) memoria.put(chiave, JSON.stringify(chi), 300);
+  return chi;
+}
+function leggiChi_(gettone) {
   const r = cerca_(gettone);
   if (r.getResponseCode() !== 200) return null;
   const u = (JSON.parse(r.getContentText()).users || [])[0];
   if (!u || !u.email || u.disabled) return null;
-  const email = String(u.email).toLowerCase(), verificata = u.emailVerified === true;
-  if (verificata) memoria.put(chiave, email, 300);
-  return { email: email, verificata: verificata, id: String(u.localId || '') };
+  return { email: String(u.email).toLowerCase(), verificata: u.emailVerified === true, id: String(u.localId || ''), entrato: Number(u.lastLoginAt) || 0 };
 }
 
 function cerca_(gettone) {

@@ -4,7 +4,7 @@
 import { COMUNI } from './comuni.js';
 import { metri } from './giro.js';
 
-const memoria = new Map(), pausa = () => new Promise(ok => setTimeout(ok, 1100));
+const BASE = 'https://nominatim.openstreetmap.org/', memoria = new Map(), pausa = () => new Promise(ok => setTimeout(ok, 1100));
 let turno = Promise.resolve();
 const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’`]/g, "'").toLowerCase().trim();
 
@@ -37,7 +37,7 @@ export function trova(punto) {
   const [lat, lon] = punto.map(x => x.toFixed(5)), k = lat + ',' + lon;
   if (memoria.has(k)) return memoria.get(k);
   const chiedi = async zoom => {
-    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&layer=address&zoom=${zoom}&accept-language=it&lat=${lat}&lon=${lon}`,
+    const r = await fetch(`${BASE}reverse?format=jsonv2&layer=address&zoom=${zoom}&accept-language=it&lat=${lat}&lon=${lon}`,
       { signal: AbortSignal.timeout(10000), referrerPolicy: 'origin' });
     if (!r.ok) throw new Error('Servizio non disponibile');
     return r.json();
@@ -51,6 +51,28 @@ export function trova(punto) {
   });
   memoria.set(k, esito);
   esito.catch(() => memoria.delete(k));
+  turno = esito.catch(() => {}).then(pausa);
+  return esito;
+}
+
+// Ditte con questo nome presenti su OpenStreetMap, con i recapiti se ci sono. Si cerca solo premendo il pulsante.
+const cercate = new Map();
+export function cercaDitte(q) {
+  const k = norm(q);
+  if (cercate.has(k)) return cercate.get(k);
+  const esito = turno.then(async () => {
+    let r;
+    try { r = await fetch(`${BASE}search?format=jsonv2&layer=poi&countrycodes=it&addressdetails=1&extratags=1&limit=6&accept-language=it&q=${encodeURIComponent(q.slice(0, 150))}`, { signal: AbortSignal.timeout(10000), referrerPolicy: 'origin' }); } catch { throw new Error('Ricerca non riuscita: controlla la connessione.'); }
+    if (!r.ok) throw new Error('Il servizio di ricerca non risponde. Riprova tra poco.');
+    const primo = (e, ...n) => String(n.map(x => e[x]).find(Boolean) || '').split(';')[0].trim().slice(0, 200);
+    return (await r.json()).filter(x => x.name).map(x => {
+      const e = x.extratags || {}, a = x.address || {}, c = comuneDi(a);
+      return { nome: x.name.slice(0, 200), indirizzo: [[a.road, a.house_number].filter(Boolean).join(' '), [a.postcode, c?.voce || a.city || a.town || a.village].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+        tel: primo(e, 'phone', 'contact:phone', 'mobile', 'contact:mobile'), mail: primo(e, 'email', 'contact:email'), web: primo(e, 'website', 'contact:website', 'url'), piva: /^(IT)?\d{11}$/.test(e['ref:vatin'] || '') ? e['ref:vatin'].replace('IT', '') : '' };
+    });
+  });
+  cercate.set(k, esito);
+  esito.catch(() => cercate.delete(k));
   turno = esito.catch(() => {}).then(pausa);
   return esito;
 }

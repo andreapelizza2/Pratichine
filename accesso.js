@@ -77,6 +77,21 @@ export const confermaEmail = async () => conto('sendOobCode', { requestType: 'VE
 export const dimenticata = email => conto('sendOobCode', { requestType: 'PASSWORD_RESET', email })
   .catch(e => { if (e.codice !== 'EMAIL_NOT_FOUND') throw e; }); // non dice se l'email esiste
 
+// Cambio della mail: si crea il nuovo accesso con la stessa password, senza uscire da quello di adesso.
+export async function nuovoAccesso(nuova, password) {
+  const io = utente().email, entra = email => conto('signInWithPassword', { email, password, returnSecureToken: true });
+  const vecchio = await entra(io).catch(e => { throw e.codice ? new Error('La password non è corretta.') : e; });
+  let nuovo, creato = true;
+  try { nuovo = await conto('signUp', { email: nuova, password, returnSecureToken: true }); } catch (e) {
+    if (e.codice !== 'EMAIL_EXISTS') throw e;
+    creato = false; // un tentativo di prima si era interrotto
+    nuovo = await entra(nuova).catch(x => { throw x.codice ? new Error('Questa mail è già registrata con un’altra password.') : x; });
+  }
+  return { vecchio: vecchio.idToken, nuovo: nuovo.idToken, conferma: () => conto('sendOobCode', { requestType: 'VERIFY_EMAIL', idToken: nuovo.idToken }),
+    disfa: () => creato && conto('delete', { idToken: nuovo.idToken }).catch(() => {}) };
+}
+export const elimina = async () => conto('delete', { idToken: await prendiGettone() });
+
 let inCorso = null;
 export function prendiGettone(nuovo) {
   if (gettone && !nuovo && Date.now() < scade) return Promise.resolve(gettone);

@@ -1,21 +1,24 @@
 // Archivio nel foglio Google, attraverso lo script google/Codice.gs.
 import { SCRIPT_URL } from './config.js';
 import * as ac from './accesso.js';
-import { CAMPI, intestazione, testo, avviso, nome, luogo, semaforo, scadenza } from './schema.js';
+import { CAMPI, intestazione, testo, avviso, nome, luogo, semaforo, scadenza, nomeContatto } from './schema.js';
 import { daSincronizzare, valida, unisci, pratiche, scrivi, pulita } from './store.js';
 
 export const configurato = !!(ac.attivo && SCRIPT_URL);
 export const collegato = () => configurato && ac.collegato();
 
-const segno = () => 'pr-visto-' + ac.utente()?.sub;
+// Il nome cambia quando arriva un tipo di dato nuovo: così si rilegge tutto una volta.
+const SEGNO = 'pr-visto-2-', segno = () => SEGNO + ac.utente()?.sub;
 const visto = () => { try { return Number(localStorage.getItem(segno())) || 0; } catch { return 0; } };
-export function dimentica(sub) { try { localStorage.removeItem('pr-visto-' + sub); } catch { /* niente da togliere */ } }
+export function dimentica(sub) { cambio = ''; cambi = []; inAttesa = []; try { localStorage.removeItem(SEGNO + sub); } catch { /* niente da togliere */ } }
 
 // Valori leggibili per le colonne del foglio.
 const diImpegno = i => pratiche.get(i.d.pratica)?.d || {};
 function mostra(p) {
   if (p.eliminata) return {};
   if (p.tipo === 'profilo') return { Cognome: p.d.cognome, Nome: p.d.nome, 'Mail istituzionale': p.d.mail, Turno: p.d.turno === 'G' ? 'Giornaliero' : p.d.turno, Salto: p.d.salto, Comando: p.d.comando, Qualifica: p.d.qualifica, Sede: p.d.sede, 'Coordinate sede': p.d.sede_punto };
+  if (p.tipo === 'contatto') return { Tipo: p.d.genere === 'persona' ? 'Persona fisica' : 'Ditta', Nome: nomeContatto(p.d), Ruolo: p.d.ruolo, 'Partita IVA': p.d.piva, Riferimento: p.d.referente, Telefono: p.d.tel, Mail: p.d.mail, PEC: p.d.pec,
+    'Sito web': p.d.web, Indirizzo: p.d.indirizzo, Note: p.d.note, Documenti: (p.d.allegati || []).map(a => a.tipo).join(', ') };
   if (p.tipo !== 'impegno') return { ...Object.fromEntries(CAMPI.map(c => [intestazione(c), testo(c, p.d[c.k])])),
     Stato: semaforo(p.d).nome, 'Scadenza integrazioni': (scadenza(p.d)?.limite || '').split('-').reverse().join('/') };
   const d = p.d, q = diImpegno(p);
@@ -26,6 +29,8 @@ function mostra(p) {
 export const etichetta = q => [q.numero && 'pratica ' + q.numero, nome(q)].filter(Boolean).join(' · ');
 
 export let permesso = ''; // 'si', 'attesa' o 'bloccato'
+export let cambio = ''; // nuova mail richiesta e non ancora confermata
+export let cambi = []; // richieste da approvare, solo per il proprietario
 export let funzioni = []; // cosa sa fare lo script pubblicato
 export let inAttesa = []; // iscritti da approvare, solo per il proprietario
 export let daConfermare = []; // quelli di loro che non hanno confermato l'email
@@ -44,9 +49,20 @@ export async function domanda(corpo) {
   if (r.errore) throw new Error(ERRORI[r.errore] || r.errore);
   return r;
 }
-const ERRORI = { accesso: 'Accesso scaduto: rientra con il tuo account.', attesa: 'La tua iscrizione è in attesa di approvazione.', bloccato: 'Questo account non è abilitato.', verifica: 'Prima conferma la tua email.' };
+const ERRORI = { spostata: 'Questo account ora usa un’altra mail: entra con quella nuova.', cambio: 'Per completare il cambio apri il link che hai ricevuto, oppure aspetta l’approvazione. Intanto puoi entrare con la mail di prima.', accesso: 'Accesso scaduto: rientra con il tuo account.', attesa: 'La tua iscrizione è in attesa di approvazione.', bloccato: 'Questo account non è abilitato.', verifica: 'Prima conferma la tua email.' };
 // Iscrive chi non ha confermato l'email. Falso se il foglio vuole prima la conferma.
-export const iscrivi = async () => (await chiedi({ gettone: await ac.prendiGettone(), dal: Number.MAX_SAFE_INTEGER, pratiche: [] })).errore !== 'verifica';
+export async function iscrivi() {
+  const { errore } = await chiedi({ gettone: await ac.prendiGettone(), dal: Number.MAX_SAFE_INTEGER, pratiche: [] });
+  if (errore === 'cambio') throw new Error(ERRORI.cambio);
+  return errore !== 'verifica';
+}
+export async function cambiaMail(nuova, password) {
+  const a = await ac.nuovoAccesso(nuova, password);
+  try { await domanda({ gettone: a.vecchio, cambio: { azione: 'chiedi', nuovo: a.nuovo } }); } catch (e) { await a.disfa(); throw e; }
+  cambio = nuova.toLowerCase();
+  await a.conferma().catch(() => {}); // se non parte, resta l'approvazione
+}
+export async function annullaCambio() { await domanda({ cambio: { azione: 'annulla' } }); cambio = ''; }
 
 export async function sincronizza(approva) {
   await ac.prendiGettone();
@@ -54,9 +70,12 @@ export async function sincronizza(approva) {
   let dal = pratiche.size ? visto() : 0;
   for (;;) {
     const gettone = await ac.prendiGettone();
-    const invio = daSincronizzare().slice(0, 50);
-    const r = await chiedi({ gettone, dal, approva, pratiche: invio.map(p => ({ ...pulita(p), mostra: mostra(p) })) });
+    // I contatti partono solo se lo script pubblicato li conosce.
+    const tutte = daSincronizzare(), conosce = funzioni.includes('contatti'), invio = tutte.filter(p => conosce || p.tipo !== 'contatto').slice(0, 50);
+    const r = await chiedi({ gettone, dal, approva, contatti: true, pratiche: invio.map(p => ({ ...pulita(p), mostra: mostra(p) })) });
     if (r.errore === 'accesso') { ac.esci(); throw new Error('Accesso scaduto: rientra con il tuo account.'); }
+    if (r.errore === 'spostata') throw Object.assign(new Error(ERRORI.spostata), { spostata: true });
+    if (r.errore === 'cambio') throw new Error(ERRORI.cambio);
     if (r.errore === 'verifica') throw new Error('Prima conferma la tua email: apri il link che hai ricevuto.');
     permesso = r.errore === 'attesa' || r.errore === 'bloccato' ? r.errore : 'si';
     if (permesso === 'attesa') throw new Error('Iscrizione ricevuta: aspetta che il responsabile la approvi. Intanto le pratiche restano salvate qui.');
@@ -70,9 +89,9 @@ export async function sincronizza(approva) {
     }
     dal = r.visto;
     try { localStorage.setItem(segno(), dal); } catch { /* la prossima volta rilegge tutto */ }
-    funzioni = r.funzioni || [];
+    funzioni = r.funzioni || []; cambio = r.cambio || ''; cambi = r.cambi || [];
     inAttesa = r.inAttesa || []; daConfermare = r.daConfermare || [];
     approva = undefined;
-    if (invio.length < 50) return;
+    if (invio.length < 50 && (conosce || !funzioni.includes('contatti') || !tutte.some(p => p.tipo === 'contatto'))) return;
   }
 }
