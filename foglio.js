@@ -17,7 +17,7 @@ const diImpegno = i => pratiche.get(i.d.pratica)?.d || {};
 function mostra(p) {
   if (p.eliminata) return {};
   if (p.tipo === 'profilo') return { Cognome: p.d.cognome, Nome: p.d.nome, 'Mail istituzionale': p.d.mail, Turno: p.d.turno === 'G' ? 'Giornaliero' : p.d.turno, Salto: p.d.salto, Comando: p.d.comando, Qualifica: p.d.qualifica, Sede: p.d.sede, 'Coordinate sede': p.d.sede_punto };
-  if (p.tipo === 'contatto') return { Tipo: p.d.genere === 'persona' ? 'Persona fisica' : 'Ditta', Nome: nomeContatto(p.d), Ruolo: p.d.ruolo, 'Partita IVA': p.d.piva, Sede: p.d.sede, Riferimento: (p.d.referenti || []).map(r => [r.nome, r.ruolo, r.tel, r.mail].filter(Boolean).join(', ')).join('; '), Telefono: p.d.tel, Mail: p.d.mail, PEC: p.d.pec,
+  if (p.tipo === 'contatto') return { Tipo: p.d.genere === 'persona' ? 'Persona fisica' : p.d.correzione ? 'Ditta, copia personale' : p.d.ufficiale && !p.d.comune ? 'Sede locale' : 'Ditta', Nome: nomeContatto(p.d), Ruolo: p.d.ruolo, 'Partita IVA': p.d.piva, Sede: p.d.sede, Riferimento: (p.d.referenti || []).map(r => [r.nome, r.ruolo, r.tel, r.mail].filter(Boolean).join(', ')).join('; '), Telefono: p.d.tel, Mail: p.d.mail, PEC: p.d.pec,
     'Sito web': p.d.web, Indirizzo: p.d.indirizzo, Note: p.d.note, Documenti: (p.d.allegati || []).map(a => a.tipo).join(', ') };
   if (p.tipo !== 'impegno') return { ...Object.fromEntries(CAMPI.map(c => [intestazione(c), testo(c, p.d[c.k])])),
     Stato: semaforo(p.d).nome, 'Scadenza integrazioni': (scadenza(p.d)?.limite || '').split('-').reverse().join('/') };

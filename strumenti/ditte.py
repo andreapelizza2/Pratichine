@@ -3,8 +3,8 @@
     pip install pyarrow duckdb
     python strumenti/ditte.py 2026-12-16.0
 
-Restano solo le ditte di impianti, gas ed edilizia: niente cellulari, email o studi professionali,
-perché il repository è pubblico. Ogni riga: nome, indirizzo, cap, comune, telefono, sito, separati da tabulazioni.
+Servono a proporre il sito web di una ditta. Restano solo le ditte di impianti, gas ed edilizia che ne hanno uno,
+senza telefoni né email perché il repository è pubblico. Ogni riga: nome, cap, comune, sito, separati da tabulazioni.
 """
 import os, re, sys, tempfile, unicodedata
 import duckdb
@@ -23,6 +23,9 @@ MESTIERI = ('plumbing', 'hvac_service', 'hvac_supplier', 'electrician', 'contrac
             'fireplace_service', 'hydraulic_equipment_supplier', 'mechanical_engineer', 'electrical_wholesaler', 'pipe_supplier')
 PAROLE = r'idraulic|impiant|caldai|termotecn|bombol|\bgpl\b|\bgas\b|riscaldament|climatizz|condizionament|antincendi|estintor|bruciator|serbato'
 MAI = ('architect', 'engineering_service', 'bar', 'restaurant', 'gas_station', 'fueling_station', 'gastropub', 'hotel', 'dentist', 'key_and_locksmith')
+
+
+SOCIALI = r'([a-z-]+\.)?(facebook|instagram|linkedin|google|youtube|twitter|x|tiktok|wa|paginegialle|paginesi|virgilio)\.'
 
 
 def scarica(versione, file):
@@ -61,16 +64,9 @@ def norma(t):
     return re.sub(r'[^a-z0-9]', '', unicodedata.normalize('NFD', t.lower()))
 
 
-def fisso(t):
-    """Solo numeri fissi e numeri verdi: i cellulari possono essere personali."""
-    t = re.sub(r'[^\d+]', '', t or '')
-    t = re.sub(r'^(\+39|0039)', '', t)
-    return t if re.fullmatch(r'0\d{5,10}|80[03]\d{3,6}', t) else ''
-
-
 def sito(t):
     t = re.sub(r'^https?://(www\.)?', '', pulito(t, 300)).split('?')[0].rstrip('/')
-    return t if t and len(t) <= 60 and '.' in t and '@' not in t else ''
+    return t if t and len(t) <= 60 and '.' in t and '@' not in t and not re.match(SOCIALI, t) else ''
 
 
 def main(versione):
@@ -78,37 +74,36 @@ def main(versione):
     if not os.path.exists(file):
         scarica(versione, file)
     righe = duckdb.connect().execute(f"""
-        select names.primary, addresses[1].freeform, addresses[1].postcode, addresses[1].locality, addresses[1].region, phones[1], websites[1]
+        select names.primary, addresses[1].postcode, addresses[1].locality, addresses[1].region, websites[1]
         from '{file}'
-        where addresses[1].country = 'IT' and confidence >= 0.4 and coalesce(operating_status, 'open') = 'open'
+        where addresses[1].country = 'IT' and len(websites) > 0 and confidence >= 0.4 and coalesce(operating_status, 'open') = 'open'
           and coalesce(taxonomy.primary, '') not in {MAI}
           and (taxonomy.primary in {MESTIERI} or regexp_matches(lower(names.primary), ?))
-        order by confidence desc, names.primary, addresses[1].freeform""", [PAROLE]).fetchall()
+        order by confidence desc, names.primary""", [PAROLE]).fetchall()
     regione = lambda r: DOVE.get((r or '').removeprefix('IT-'))
     per_cap = {}
     for r in righe:
-        if regione(r[4]) and r[2]:
-            per_cap.setdefault(r[2], regione(r[4]))
-    fatte, elenchi = {}, {r: [] for r in REGIONI}
-    for nome, via, cap, comune, reg, tel, web in righe:
-        nome, via, comune = denominazione(nome), pulito(via, 80), paese(comune)
+        if regione(r[3]) and r[1]:
+            per_cap.setdefault(r[1], regione(r[3]))
+    fatte, elenchi = set(), {r: [] for r in REGIONI}
+    for nome, cap, comune, reg, web in righe:
+        nome, comune, web = denominazione(nome), paese(comune), sito(web)
         cap = cap if re.fullmatch(r'\d{5}', cap or '') else ''
         dove = regione(reg) or per_cap.get(cap)
-        if len(nome) < 3 or not comune or not dove:
+        if len(nome) < 3 or not comune or not dove or not web:
             continue
         k = (norma(nome), norma(comune))
-        voce = [nome, via, cap, comune, fisso(tel), sito(web)]
-        if k in fatte:  # doppione: si completa la voce già presa
-            fatte[k][:] = [a or b for a, b in zip(fatte[k], voce)]
+        voce = [nome, cap, comune, web]
+        if k in fatte:
             continue
-        fatte[k] = voce
+        fatte.add(k)
         elenchi[dove].append(voce)
     cartella = os.path.join(os.path.dirname(__file__), '..', 'ditte')
     os.makedirs(cartella, exist_ok=True)
     for r, l in elenchi.items():
-        l.sort(key=lambda v: (norma(v[0]), norma(v[3])))
+        l.sort(key=lambda v: (norma(v[0]), norma(v[2])))
         with open(os.path.join(cartella, r + '.txt'), 'w', encoding='utf-8', newline='\n') as f:
-            f.write('\n'.join('\t'.join(v).rstrip('\t') for v in l) + '\n')
+            f.write('\n'.join('\t'.join(v) for v in l) + '\n')
         print(r, len(l))
 
 

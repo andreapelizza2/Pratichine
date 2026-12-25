@@ -298,7 +298,7 @@ export const QUALIFICHE = [
   ['Volontari', ['Vigile del fuoco volontario', 'Capo squadra volontario', 'Capo reparto volontario', 'Funzionario tecnico antincendi volontario']],
   ['Qualifiche precedenti', ['Operatore', 'Operatore esperto', 'Assistente', 'Capo reparto', 'Ispettore antincendi esperto', 'Ispettore antincendi coordinatore', 'Vice direttore']],
 ];
-// Contatti: ditte, comuni a tutti gli utenti, e persone fisiche, di chi le scrive.
+// Contatti: ditte, comuni a tutti gli utenti con i dati minimi, e persone fisiche, di chi le scrive.
 // Una sede locale è una ditta con `sede`, il suo nome, e `ufficiale`, l'id della ditta a cui è collegata.
 export const DOCUMENTI_CONTATTO = ['Carta d’identità', 'Tessera di riconoscimento', 'Altro documento'];
 export const nomeContatto = d => d.genere === 'persona' ? [d.cognome, d.nome].filter(Boolean).join(' ') : [d.nome, d.sede].filter(Boolean).join(', ');
@@ -321,10 +321,14 @@ export function sito(v) {
     return /^https?:$/.test(u.protocol) && /\.[a-z]{2,}$/i.test(u.hostname) && !u.username ? u.href.slice(0, 300) : '';
   } catch { return ''; }
 }
+const datiComuni = c => Object.fromEntries(['nome', 'piva', 'indirizzo', 'web'].filter(k => typeof c[k] === 'string' && c[k]).map(k => [k, k === 'web' ? sito(c.web) : c[k].slice(0, 200)]));
 export function pulisciContatto(d) {
   const t = (k, n = 200) => typeof d?.[k] === 'string' ? d[k].slice(0, n) : '', persona = d?.genere === 'persona', out = { genere: persona ? 'persona' : 'ditta' };
   for (const k of persona ? ['cognome', 'nome', 'ruolo'] : ['nome', 'sede']) out[k] = t(k);
   if (!persona && /^\d{11}$/.test(d?.piva)) out.piva = d.piva;
+  // `comune`: i dati della ditta che vedono tutti. `correzione`: l'id della ditta di un altro di cui questa è la copia personale.
+  if (!persona && d?.comune && typeof d.comune.nome === 'string') out.comune = datiComuni(d.comune);
+  if (!persona && /^[\w-]{8,64}$/.test(d?.correzione || '')) out.correzione = d.correzione;
   if (!persona) {
     if (/^[\w-]{8,64}$/.test(d?.ufficiale || '')) out.ufficiale = d.ufficiale;
     // Prima c'era un solo nome di riferimento, senza recapiti.
@@ -337,7 +341,7 @@ export function pulisciContatto(d) {
   out.note = t('note', 2000);
   out.allegati = (Array.isArray(d?.allegati) ? d.allegati : []).filter(a => /^[\w-]{8,64}$/.test(a?.id)).slice(0, 6)
     .map(a => ({ id: a.id, tipo: DOCUMENTI_CONTATTO.includes(a.tipo) ? a.tipo : DOCUMENTI_CONTATTO[2], mime: a.mime === 'application/pdf' ? a.mime : 'image/jpeg', byte: Number(a.byte) || 0, nome: typeof a.nome === 'string' ? a.nome.slice(0, 100) : '' }));
-  return Object.fromEntries(Object.entries(out).filter(([, v]) => v.length));
+  return Object.fromEntries(Object.entries(out).filter(([k, v]) => k === 'comune' || v.length));
 }
 export const TURNI = ['A', 'B', 'C', 'D', 'G'];
 export const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;

@@ -34,10 +34,12 @@ function icona(forma) {
 }
 const CORNETTA = 'M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.24 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02z';
 const BUSTA = 'M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5z';
+const MAPPAMONDO = 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.93 6h-2.95a15.65 15.65 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.92 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14a8.2 8.2 0 0 1 0-4h3.38a16.5 16.5 0 0 0 0 4H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.99 7.99 0 0 1 5.08 16zm2.95-8H5.08a7.99 7.99 0 0 1 4.33-3.56A15.65 15.65 0 0 0 8.03 8zM12 19.96A14.1 14.1 0 0 1 10.09 16h3.82A14.1 14.1 0 0 1 12 19.96zM14.34 14H9.66a14.7 14.7 0 0 1 0-4h4.68a14.7 14.7 0 0 1 0 4zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56zM16.36 14a16.5 16.5 0 0 0 0-4h3.38a8.2 8.2 0 0 1 0 4h-3.38z';
 function contatti(d, chi, nomeSoggetto) {
-  const tel = (d[chi + '_tel'] || '').replace(/[^\d+]/g, ''), mail = d[chi + '_mail'] || '';
+  const tel = (d[chi + '_tel'] || '').replace(/[^\d+]/g, ''), mail = d[chi + '_mail'] || '', web = d[chi + '_web'] && sito(d[chi + '_web']);
   return h('span', { class: 'contatti', 'data-chi': chi }, !cornice && tel && h('a', { href: 'tel:' + tel, title: 'Chiama', 'aria-label': `Chiama ${nomeSoggetto}, ${d[chi + '_tel']}` }, icona(CORNETTA)),
-    !cornice && mail.includes('@') && h('a', { href: 'mailto:' + encodeURIComponent(mail).replace(/%40/g, '@'), title: 'Scrivi un’email', 'aria-label': `Scrivi a ${nomeSoggetto}, ${mail}` }, icona(BUSTA)));
+    !cornice && mail.includes('@') && h('a', { href: 'mailto:' + encodeURIComponent(mail).replace(/%40/g, '@'), title: 'Scrivi un’email', 'aria-label': `Scrivi a ${nomeSoggetto}, ${mail}` }, icona(BUSTA)),
+    !cornice && web && h('a', { href: web, target: '_blank', rel: 'noopener noreferrer', title: 'Apri il sito web', 'aria-label': `Sito web di ${nomeSoggetto}` }, icona(MAPPAMONDO)));
 }
 const bott = (t, onclick, classe) => h('button', { type: 'button', class: classe, onclick }, t);
 
@@ -381,20 +383,20 @@ function disegnaElenco() {
 }
 
 /* ---------- contatti ---------- */
-const attrezzi = () => ({ h, bott, avviso, chiedi, scarica, dialogo: $('dialogo'), cambiato: () => { stato(); inviaTraPoco(); righeContatti(); } });
+const attrezzi = () => ({ h, bott, avviso, chiedi, scarica, aggiorna: () => sincronizza(true), dialogo: $('dialogo'), cambiato: () => { stato(); inviaTraPoco(); righeContatti(); } });
 let cercaContatto = '';
 function righeContatti() {
   const persone = rotta() === 'persone', l = ru.cerca(cercaContatto, persone ? 'persona' : 'ditta'), box = $('rubrica');
   if (!box) return;
-  box.replaceChildren(l.length ? h('ul', { class: 'elenco rubrica' }, l.map(c => { const { d } = c, n = ru.nomeDi(c), sedi = ru.sediDi(c.id).length, web = d.web && sito(d.web), doc = (d.allegati || []).length; return h('li', null,
-    h('button', { type: 'button', onclick: () => ru.modifica(attrezzi(), c) }, h('b', null, n), h('span', { class: 'muto' }, [d.ruolo, d.ufficiale && 'Sede locale', sedi > 0 && (sedi === 1 ? '1 sede locale' : sedi + ' sedi locali'), d.referenti?.length > 0 && 'Riferimento: ' + d.referenti.map(r => r.nome).join(', '), d.indirizzo, c.altrui && 'Inserita da ' + c.altrui, doc > 0 && (doc === 1 ? '1 documento' : doc + ' documenti')].filter(Boolean).join(' · '))),
-    web && !cornice && h('a', { class: 'sitoweb', href: web, target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Sito web di ' + n }, 'Sito'), contatti({ x_tel: d.tel, x_mail: d.mail || d.pec }, 'x', n)); }))
+  box.replaceChildren(l.length ? h('ul', { class: 'elenco rubrica' }, l.map(c => { const { d } = c, n = ru.nomeDi(c), sedi = ru.sediDi(c.id).length, doc = (d.allegati || []).length; return h('li', null,
+    h('button', { type: 'button', onclick: () => ru.modifica(attrezzi(), c) }, h('b', null, n), h('span', { class: 'muto' }, [d.ruolo, d.ufficiale && 'Sede locale', sedi > 0 && (sedi === 1 ? '1 sede locale' : sedi + ' sedi locali'), d.referenti?.length > 0 && 'Riferimento: ' + d.referenti.map(r => r.nome).join(', '), d.indirizzo, ru.modificata(c) && 'Con le tue modifiche', c.altrui && 'Inserita da ' + c.altrui, doc > 0 && (doc === 1 ? '1 documento' : doc + ' documenti')].filter(Boolean).join(' · '))),
+    contatti({ x_tel: d.tel, x_mail: d.mail || d.pec, x_web: d.web }, 'x', n)); }))
     : h('div', { class: 'vuoto' }, h('h3', null, cercaContatto ? 'Nessun contatto trovato' : persone ? 'Ancora nessuna persona' : 'Ancora nessuna ditta'),
       h('p', null, cercaContatto ? 'Prova con meno parole.' : 'Quello che salvi qui lo scegli da un elenco quando compili i soggetti di una pratica.')));
 }
 function disegnaContatti() {
-  const persone = rotta() === 'persone', nuovo = () => ru.modifica(attrezzi(), null, { genere: persone ? 'persona' : 'ditta', [persone ? 'cognome' : 'nome']: ru.cerca(cercaContatto).length ? '' : cercaContatto });
-  vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Contatti'), h('p', null, persone ? 'Le persone che salvi qui le vedi solo tu.' : 'Le ditte sono comuni a tutti gli utenti abilitati. Le modifica chi le ha inserite, o il responsabile.'),
+  const persone = rotta() === 'persone', nuovo = () => ru.modifica(attrezzi(), null, { genere: persone ? 'persona' : 'ditta', ...(persone ? { cognome: ru.cerca(cercaContatto).length ? '' : cercaContatto } : { cerca: cercaContatto }) });
+  vista.replaceChildren(h('section', { class: 'corpo' }, h('h1', null, 'Contatti'), h('p', null, persone ? 'Le persone che salvi qui le vedi solo tu.' : 'Le ditte sono comuni a tutti gli utenti abilitati. Quello che aggiungi o correggi lo vedi solo tu.'),
     linguette(persone ? 'persone' : 'contatti', [['contatti', 'Ditte'], ['persone', 'Persone fisiche']], 'Contatti'),
     h('div', { class: 'conbott cercacontatti' }, h('input', { id: 'cerca-contatti', type: 'search', 'aria-label': 'Cerca nei contatti', placeholder: 'Cerca nome, telefono, comune', value: cercaContatto, oninput: e => { cercaContatto = e.target.value; righeContatti(); } }),
       bott(persone ? 'Nuova persona' : 'Nuova ditta', nuovo, 'primo')), h('div', { id: 'rubrica' })));
@@ -418,8 +420,8 @@ function sceltaContatto(p, titolo) {
     return [...l.filter(c => c.d.genere === prima), ...l.filter(c => c.d.genere !== prima)].slice(0, 50).flatMap(c => [{ testo: ru.nomeDi(c), sotto: [c.d.ruolo || (c.d.genere === 'ditta' && (c.d.ufficiale ? 'Sede locale' : 'Ditta')), c.d.indirizzo || c.d.tel].filter(Boolean).join(' · '), fai: () => usa(c) },
       ...(p === 'tec' ? [] : c.d.referenti || []).map(r => ({ testo: `${r.nome}, ${ru.nomeDi(c)}`, sotto: ['Referente', r.ruolo, r.tel].filter(Boolean).join(' · '), fai: () => usa(c, r) }))])
       .concat(n && !ru.trovato(n) ? [{ testo: `Salva “${n}” tra le persone`, classe: 'aggiungi', fai: () => nuovo('persona', { cognome: d[k('cognome')], nome: d[k('nome')], tel: d[k('tel')], mail: d[k('mail')] }) },
-        { testo: `Salva “${n}” tra le ditte`, classe: 'aggiungi', fai: () => nuovo('ditta', { nome: n, tel: d[k('tel')], mail: d[k('mail')] }) }] : [])
-      .concat([{ testo: q ? `Cerca o aggiungi la ditta “${q}”` : 'Nuova ditta', classe: 'aggiungi', fai: () => nuovo('ditta', { nome: q }) },
+        { testo: `Salva “${n}” tra le ditte`, classe: 'aggiungi', fai: () => nuovo('ditta', { cerca: n, tel: d[k('tel')], mail: d[k('mail')] }) }] : [])
+      .concat([{ testo: 'Nuova ditta dalla partita IVA', classe: 'aggiungi', fai: () => nuovo('ditta', { cerca: q }) },
         { testo: q ? `Aggiungi la persona “${q}”` : 'Nuova persona', classe: 'aggiungi', fai: () => nuovo('persona', { cognome, nome: resto.join(' '), ruolo: p === 'tec' ? 'Tecnico delegato' : '' }) }]);
   });
   el.addEventListener('blur', chiudi);

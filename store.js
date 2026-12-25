@@ -54,7 +54,15 @@ export async function svuota(c) {
 
 export const nuovoImpegno = d => ({ ...nuova(), tipo: 'impegno', d: pulisciImpegno(d) });
 export const nuovoContatto = d => ({ ...nuova(), tipo: 'contatto', d: pulisciContatto(d) });
-export const contatti = () => [...pratiche.values()].filter(p => !p.eliminata && p.tipo === 'contatto');
+// Di una ditta inserita da un altro si può avere una copia personale, con le proprie modifiche: prende il suo posto.
+// Se l'originale viene eliminato, la copia resta come un contatto qualunque.
+export const idCopia = id => 'corr-' + id;
+const vivo = id => { const p = pratiche.get(id); return p && !p.eliminata && p.tipo === 'contatto' ? p : null; };
+export function contatto(id) {
+  const p = vivo(id), copia = p?.altrui && vivo(idCopia(id));
+  return copia ? { ...p, d: copia.d, copia: true } : p;
+}
+export const contatti = () => [...pratiche.keys()].filter(id => { const p = vivo(id); return p && !(p.d.correzione && vivo(p.d.correzione)); }).map(contatto);
 // Turno e salto della persona: una sola voce per account, con lo stesso id su ogni dispositivo.
 const PROFILO = 'profilo-personale';
 export const profilo = () => pulisciProfilo(pratiche.get(PROFILO)?.d);
