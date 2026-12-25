@@ -1,4 +1,5 @@
 // Sedi dei Vigili del fuoco per provincia, da FireOps (db/sedi, solo quelle convalidate, 23/12/2026): nome, latitudine, longitudine.
+// Tolti i doppioni di FireOps (25/12/2026): stesso nome e stesso posto, una riga sola. Permanenti e volontari nello stesso edificio restano distinti.
 // Solo nomi e posizioni delle sedi. Dati di partenza © OpenStreetMap, licenza ODbL.
 import { provinceDi } from './comuni.js';
 
@@ -138,7 +139,7 @@ Distaccamento volontario di Padola|46.60149|12.47986
 Distaccamento volontario di Pieve d'Alpago|46.16021|12.36990
 Distaccamento volontario di San Vito di Cadore|46.44818|12.21213
 Distaccamento volontario di Selva di Cadore|46.44455|12.06021
-Distaccamento volontario di Valle di Cadore (1)|46.41776|12.32707
+Distaccamento volontario di Valle di Cadore|46.41776|12.32707
 Distaccamento volontario di Valle di Cadore (Vigili del Fuoco Peaio di Cadore)|46.41407|12.26239
 Distaccamento volontario di Zoldo Alto|46.37540|12.12689`,
   BN: `Sede centrale di Benevento|41.13854|14.80201
@@ -530,7 +531,7 @@ Sede di Roncadizza|46.57350|11.64677
 Sede di Tiles|46.70979|11.63102
 Sede di Vernuer|46.72622|11.18156`,
   CA: `Sede centrale di Cagliari|39.24364|9.15080
-Direzione regionale Sardegna (1)|39.24317|9.15099
+Direzione regionale Sardegna|39.24317|9.15099
 Distaccamento aeroportuale di Cagliari Elmas|39.25500|9.05655
 Distaccamento di Cagliari|39.21137|9.11358
 Distaccamento di Carbonia|39.16452|8.51882
@@ -585,8 +586,8 @@ Distaccamento volontario di Santo Stefano Belbo|44.71100|8.23889
 Distaccamento volontario di Savigliano|44.64426|7.65907
 Distaccamento volontario di Sommariva Bosco|44.77141|7.78600
 Distaccamento volontario di Venasca|44.56087|7.39451`,
-  CO: `Sede centrale di Cantù|45.74762|9.13280
-Sede centrale di Como|45.80087|9.09606
+  CO: `Sede centrale di Como|45.80087|9.09606
+Distaccamento di Cantù|45.74762|9.13280
 Sede centrale di Menaggio|46.02012|9.22095
 Distaccamento volontario di Appiano Gentile|45.73314|8.98295
 Distaccamento volontario di Cantù|45.74768|9.13284
@@ -647,17 +648,13 @@ Sede stagionale di Pietraperzia|37.42180|14.13898`,
   FC: `Sede centrale di Forlì|44.21371|12.06172
 Distaccamento aeroportuale di Forlì|44.19570|12.07593
 Distaccamento di Bagno di Romagna|43.84832|11.97707
-Distaccamento di Bagno di Romagna|43.84834|11.97688
 Distaccamento di Cesena|44.15587|12.24054
-Distaccamento di Cesenatico|44.19455|12.39970
 Distaccamento di Rocca San Casciano|44.04982|11.82994
-Distaccamento di Savignano sul Rubicone|44.08337|12.41559
 Distaccamento volontario di Cesenatico|44.19452|12.39990
 Distaccamento volontario di Civitella di Romagna|44.00682|11.93841
 Distaccamento volontario di Modigliana|44.17089|11.81478
 Distaccamento volontario di Savignano sul Rubicone|44.08343|12.41558
 Presidio Acquatico di Cesenatico|44.20513|12.39922
-Presidio Rurale di Santa Sofia|43.92971|11.88887
 Presidio rurale di Santa Sofia|43.92972|11.88893`,
   FE: `Sede centrale di Ferrara|44.82638|11.59293
 Distaccamento di Cento|44.73783|11.29956
@@ -683,8 +680,7 @@ Distaccamento di Empoli|43.70651|10.90569
 Distaccamento di Figline Valdarno|43.63629|11.45554
 Distaccamento di Firenze Ovest|43.78413|11.18771
 Distaccamento di Petrazzi|43.57933|11.00600
-Distaccamento di Pontassieve (1)|43.77283|11.42696
-Distaccamento di Pontassieve (Vigili del Fuoco di Pontassieve)|43.77273|11.42694
+Distaccamento di Pontassieve|43.77273|11.42694
 Distaccamento di San Casciano in Val di Pesa|43.66670|11.17869
 Distaccamento volontario di Calenzano|43.86016|11.17206
 Distaccamento volontario di Marradi|44.08944|11.63547
@@ -704,7 +700,7 @@ Distaccamento di Genova Est "Mario Meloncelli"|44.43437|8.96021
 Distaccamento di Multedo|44.42533|8.82670
 Distaccamento di Rapallo|44.35404|9.22944
 Distaccamento portuale di Genova Gadda|44.40678|8.92118
-Distaccamento portuale di Muiltedo|44.42515|8.82669
+Distaccamento portuale di Genova Multedo|44.42515|8.82669
 Nucleo sommozzatori di Genova|44.40863|8.90624
 Reparto volo di Genova|44.41432|8.84350`,
   GO: `Sede centrale di Gorizia|45.94029|13.60861
@@ -761,7 +757,7 @@ Distaccamento di Castelforte|41.28956|13.83296
 Distaccamento di Gaeta|41.23249|13.56801
 Distaccamento di Terracina|41.29945|13.22632`,
   LU: `Sede centrale di Lucca|43.85261|10.51770
-Distaccamento di Castelnuovo di Garfagnana (1)|44.12673|10.40407
+Distaccamento di Castelnuovo di Garfagnana|44.12673|10.40407
 Distaccamento di Lido di Camaiore|43.93436|10.21587
 Distaccamento di Viareggio|43.87023|10.26048
 Presidio Acquatico di Camaiore|43.90391|10.21579`,
@@ -1095,14 +1091,12 @@ Distaccamento di Valdisotto|46.44799|10.36534
 Distaccamento volontario di Aprica|46.15337|10.14940
 Distaccamento volontario di Campodolcino|46.40228|9.35370
 Distaccamento volontario di Chiesa in Valmalenco|46.26354|9.85122
-Distaccamento volontario di Grosio|46.40208|9.35410
 Distaccamento volontario di Grosotto|46.27990|10.25894
 Distaccamento volontario di Livigno|46.52940|10.13704
 Distaccamento volontario di Madesimo|46.43604|9.35793
 Distaccamento volontario di Mese|46.31291|9.38602
 Distaccamento volontario di Morbegno|46.14310|9.57606
-Distaccamento volontario di Ponte In Valtellina|46.17359|9.97985
-Distaccamento volontario di Ponte in Valtellina|46.17365|9.97968
+Distaccamento volontario di Ponte in Valtellina|46.17359|9.97985
 Distaccamento volontario di Talamona|46.13920|9.61504
 Distaccamento volontario di Tirano|46.21851|10.18214
 Distaccamento volontario di Tresivio|46.17529|9.94487
@@ -1113,7 +1107,6 @@ Distaccamento portuale di La Spezia|44.10551|9.83870
 Distaccamento volontario di Levanto|44.17373|9.63269
 Nucleo sommozzatori di La Spezia|44.11625|9.82923`,
   SR: `Sede centrale di Siracusa|37.07788|15.28729
-Sede centrale in costruzione di Siracusa|37.09073|15.26127
 Distaccamento di Augusta|37.25622|15.21294
 Distaccamento di Lentini|37.29967|14.98832
 Distaccamento di Noto|36.88208|15.07853
@@ -1132,13 +1125,13 @@ Distaccamento di La Maddalena|41.21771|9.42859
 Distaccamento di Olbia|40.96031|9.48702
 Distaccamento di Ozieri (Piazza Giuseppe Garibaldi)|40.58129|9.00896
 Distaccamento di Porto Torres|40.84009|8.39360
-Distaccamento di Tempio Pausania (1)|40.90165|9.10977
+Distaccamento di Tempio Pausania|40.90165|9.10977
 Distaccamento portuale di Porto Torres|40.84016|8.39338
 Nucleo sommozzatori di Porto Torres|40.84010|8.39382
 Presidio Acquatico di Stintino|40.93837|8.22811
 Presidio rurale di Santa Teresa Gallura|41.23375|9.18839
 Reparto volo di Alghero|40.63350|8.29549
-Sede stagionale di Valledoria (1)|40.92794|8.82234`,
+Sede stagionale di Valledoria|40.92794|8.82234`,
   SV: `Sede centrale di Savona|44.29214|8.45547
 Distaccamento aeroportuale di Villanova d'Albenga|44.04550|8.12238
 Distaccamento di Albenga|44.04092|8.21055
@@ -1415,14 +1408,12 @@ Distaccamento volontario di Avigliana|45.07653|7.39274
 Distaccamento volontario di Bardonecchia|45.07404|6.71291
 Distaccamento volontario di Borgone Susa|45.12126|7.23726
 Distaccamento volontario di Bosconero|45.26848|7.76102
-Distaccamento volontario di Bussoleno (2)|45.13688|7.16143
-Distaccamento volontario di Bussoleno (Strada Statale 25 del Moncenisio)|45.13688|7.16143
+Distaccamento volontario di Bussoleno|45.13688|7.16143
 Distaccamento volontario di Carignano|44.90823|7.67711
 Distaccamento volontario di Carmagnola|44.84642|7.71783
 Distaccamento volontario di Caselle|45.17602|7.64939
 Distaccamento volontario di Castellamonte|45.38138|7.70280
-Distaccamento volontario di Chiomonte (Distaccamento Volontari VV.F. di Chiomonte)|45.11808|6.98250
-Distaccamento volontario di Chiomonte (Via Asilo Giuseppe Augusto Levis)|45.11806|6.98252
+Distaccamento volontario di Chiomonte|45.11808|6.98250
 Distaccamento volontario di Chivasso|45.18627|7.89274
 Distaccamento volontario di Condove|45.11524|7.31180
 Distaccamento volontario di Cuorgnè|45.39010|7.65663
