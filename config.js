@@ -8,3 +8,5 @@ export const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycby95dcsqo81v4
 export const GOOGLE_CLIENT_ID = '';
 // true: lo script del foglio manda l'email al 40° giorno delle integrazioni (funzione `avvisi` attivata con `prepara`).
 export const AVVISI_EMAIL = true;
+// Se il sito cambia indirizzo: quello nuovo. Qui compare un avviso che porta là, e il resto continua a funzionare. Vuoto: nessun avviso.
+export const NUOVO_INDIRIZZO = '';

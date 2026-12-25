@@ -1,6 +1,6 @@
 import { SOGGETTI, CAMPI, sezioniDi, documentiDi, impiantoDi, difformita, GPL, CT, testo, intestazione, richieste, avviso as quando, nome as nomeDi, luogo as luogoDi, SUGGERITI, MAX_AVVISO, COMANDI, QUALIFICHE,
   PASSI, LIMITE, PREAVVISO, CESTINO, CESTINO_AVVISO, piuGiorni, semaforo, scadenza, esitoNota } from './schema.js';
-import { AVVISI_EMAIL } from './config.js';
+import { AVVISI_EMAIL, NUOVO_INDIRIZZO } from './config.js';
 import * as st from './store.js';
 import * as fg from './foglio.js';
 import * as ac from './accesso.js';
@@ -1305,6 +1305,9 @@ function disegna() {
   for (const a of document.querySelectorAll('nav a')) a.hash.slice(1) === (['area', 'calendario'].includes(r) ? 'calendario' : ['accesso', 'itinerario'].includes(r) ? r : 'elenco') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
 }
 addEventListener('hashchange', async () => { await salvaOra(); disegna(); scrollTo(0, 0); vista.focus({ preventScroll: true }); });
+
+if (NUOVO_INDIRIZZO) $('testata').after(h('aside', { id: 'trasloco' }, h('span', null, h('b', null, 'Pratichine ha cambiato indirizzo. '), 'Le pratiche salvate nel foglio sono già di là: entra con la stessa email e password.', ponte.app ? ' Installa anche la nuova app.' : ''),
+  h('a', { class: 'bott', href: NUOVO_INDIRIZZO }, 'Vai al nuovo sito')));
 
 await st.avvia();
 await st.usaConto(conto?.sub || st.OSPITE);
